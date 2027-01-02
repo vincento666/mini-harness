@@ -26,6 +26,7 @@ import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
+import { ScheduleResultView } from "./ScheduleCard";
 import StepGroup from "./StepGroup";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
@@ -387,6 +388,8 @@ export default function SessionCanvas() {
       <CompactionRow key={`compaction-${row.seq}`} row={row} />
     ) : row.kind === "context-error" ? (
       <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
+    ) : row.kind === "schedule-result" ? (
+      <ScheduleResultView key={`schedule-result-${row.seq}`} planId={row.planId} rejected={row.rejected} />
     ) : row.kind === "turn-group" || row.kind === "step-group" ? null : (
       <div
         key={`message-${row.seq ?? index}`}

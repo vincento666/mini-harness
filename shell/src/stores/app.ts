@@ -22,7 +22,11 @@ import {
   type WorkspaceState,
 } from "../core/workspaces";
 import { isProviderConfigured } from "../core/provider-presets";
+import { updateBeforeMissing, updateTouchedFields, updateUndoPatch } from "../core/schedule-card";
+import type { SchedulePlanView } from "../core/schedule-card";
 import {
+  adjustSchedulePlanRow as requestAdjustSchedulePlanRow,
+  markSchedulePlanRowUndone as requestMarkSchedulePlanRowUndone,
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
@@ -34,6 +38,8 @@ import {
   requestAnswer,
   requestApproval,
   requestCancel,
+  fetchSchedulePlan,
+  submitSchedulePlan,
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
@@ -51,6 +57,11 @@ import {
 import { startClock } from "../runtime/clock";
 import { createNotifier, notificationPermission, pageIsOnTop } from "../runtime/attention";
 import { startReplayTicks, type ReplaySpeed } from "../runtime/replay";
+import {
+  createScheduleItem as sceneCreateItem,
+  deleteScheduleItem,
+  updateScheduleItem as sceneUpdateItem,
+} from "../runtime/schedule";
 import {
   ApiError,
   clearToken,
@@ -224,6 +235,8 @@ interface AppState {
   resumeError: string | null;
   selectedToolCallId: string | null;
   interactionError: string | null;
+  /** 确认卡正文：按 `plan_id` 从宿主进程内存重放（日志不含正文）；null = 取不到（过期 / 进程结束）。 */
+  schedulePlans: Record<string, SchedulePlanView | null>;
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
@@ -305,6 +318,17 @@ interface AppState {
   updateSettings: (settings: Settings) => void;
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
+  loadSchedulePlan: (planId: string) => Promise<void>;
+  /** 结果态刷新：工具结果落盘后按 plan_id 重取（结果回卡可见）。 */
+  refreshSchedulePlan: (planId: string) => Promise<void>;
+  /** 计划态「调整时间」：改计划行（不写盘），该行凭证作废（需重新勾选）。 */
+  adjustSchedulePlanRow: (planId: string, rowId: string, patch: Record<string, string | number>) => Promise<"ok" | "error">;
+  /** 结果态单行撤销：只撤一条（按行类型做补偿写；不做整批撤销）。 */
+  undoSchedulePlanRow: (planId: string, rowId: string) => Promise<"ok" | "error">;
+  answerSchedulePlan: (
+    planId: string,
+    body: { rows: { row_id: string; adopt: boolean; to_inbox: boolean }[]; reject_all: boolean; opinion: string },
+  ) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
   applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
@@ -498,6 +522,7 @@ export const useAppStore = create<AppState>((set, get) => {
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
+      schedulePlans: {},
       following: true,
       unreadRows: 0,
       commandResults: [],
@@ -536,6 +561,7 @@ export const useAppStore = create<AppState>((set, get) => {
   connection: initialConnection,
   nowMs: Date.now(),
   decidedApprovals: new Set<string>(),
+  schedulePlans: {},
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
@@ -1290,6 +1316,132 @@ export const useAppStore = create<AppState>((set, get) => {
         return "error";
       }
       if (error instanceof ApiError && error.status === 404) return "gone";
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async loadSchedulePlan(planId) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    if (get().schedulePlans[planId] !== undefined) return;
+    set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    try {
+      const plan = await fetchSchedulePlan(sessionId, planId);
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: plan } });
+    } catch {
+      // 取不到（进程结束 / 已过期）→ 过期只读态（只留「重新生成」）
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    }
+  },
+
+  async refreshSchedulePlan(planId) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    try {
+      const plan = await fetchSchedulePlan(sessionId, planId);
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: plan } });
+    } catch {
+      // 取不到（进程结束 / 已过期）→ 过期只读态（只留「重新生成」）
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    }
+  },
+
+  async adjustSchedulePlanRow(planId, rowId, patch) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "error";
+    try {
+      await requestAdjustSchedulePlanRow(sessionId, planId, rowId, patch);
+      await get().refreshSchedulePlan(planId);
+      return "ok";
+    } catch (error) {
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async undoSchedulePlanRow(planId, rowId) {
+    const plan = get().schedulePlans[planId] ?? null;
+    const row = plan?.rows.find((item) => item.row_id === rowId);
+    if (row === undefined || row.result?.succeeded !== true || row.result.undone === true) {
+      return "error";
+    }
+    const actual = row.result.actual ?? {};
+    const before = row.result.before ?? null;
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "error";
+    try {
+      if (row.op === "create") {
+        // 新建行撤销 = 删掉写出来的那一条：只需 actual.item_id，**不要求 before**
+        // （内核 create 无既有条目可快照，真实重放的 create 行 result 没有 before 键）。
+        const id = typeof actual.item_id === "string" ? actual.item_id : null;
+        if (id === null) {
+          set({ interactionError: "缺少写入后的条目 id，无法撤销这一行" });
+          return "error";
+        }
+        await deleteScheduleItem(id);
+      } else if (before === null || typeof before !== "object") {
+        // 改动 / 删除行没有前像：拒绝撤销并明确提示——绝不对未知字段写 null 或默认值。
+        set({ interactionError: "缺少写前快照，无法安全撤销这一行（不写默认值）" });
+        return "error";
+      } else if (row.op === "update") {
+        const id =
+          typeof row.target_id === "string"
+            ? row.target_id
+            : typeof actual.id === "string"
+              ? actual.id
+              : null;
+        if (id === null) {
+          set({ interactionError: "缺少目标条目 id，无法撤销这一行" });
+          return "error";
+        }
+        // 写回前先校验要还原的字段齐备（kind / title / projectId + 时间对），
+        // 不齐备就拒绝——不得「撤销成功但没还原」。
+        const missing = updateBeforeMissing(before);
+        if (missing.length > 0) {
+          set({ interactionError: `前像不完整（缺 ${missing.join("、")}），无法安全还原这一行` });
+          return "error";
+        }
+        await sceneUpdateItem(id, updateUndoPatch(before, updateTouchedFields(row)) as Parameters<typeof sceneUpdateItem>[1]);
+      } else {
+        const kind = typeof before.kind === "string" ? before.kind : null;
+        const title = typeof before.title === "string" ? before.title : null;
+        const projectId = typeof before.projectId === "string" ? before.projectId : null;
+        if (kind === null || title === null || projectId === null || typeof row.target_id !== "string") {
+          set({ interactionError: "前像不完整，无法重建被删条目" });
+          return "error";
+        }
+        await sceneCreateItem({
+          ...(before as Partial<Parameters<typeof sceneCreateItem>[0]>),
+          id: row.target_id,
+          title,
+          kind,
+          projectId,
+        } as Parameters<typeof sceneCreateItem>[0]);
+      }
+      await requestMarkSchedulePlanRowUndone(sessionId, planId, rowId);
+      await get().refreshSchedulePlan(planId);
+      return "ok";
+    } catch (error) {
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async answerSchedulePlan(planId, body) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    set({ interactionError: null });
+    try {
+      await submitSchedulePlan(sessionId, planId, body);
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return "gone";
       set({ interactionError: messageOf(error) });
       return "error";
     }

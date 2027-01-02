@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -67,9 +68,11 @@ from mini_harness.skills import catalog_digest, render_catalog_message
 from mini_harness.tools.dispatch import ApprovalAsked, DispatchOutcome, dispatch_tool_call
 from mini_harness.tools.fences import (
     STDIN_APPROVAL_GATE,
+    UNAVAILABLE_PLAN_GATE,
     UNAVAILABLE_QUESTION_GATE,
     ApprovalGate,
     DispatchContext,
+    PlanGate,
     QuestionGate,
     reads_from_records,
 )
@@ -229,6 +232,8 @@ class SessionEnv:
     components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
+    # 确认卡应答门（`schedule_confirm_write_plan`）：缺省无人值守；宿主挂 HostPlanGate。
+    plan_gate: PlanGate = UNAVAILABLE_PLAN_GATE
     # 会话层统一增量流（session-stream）：正文、思考、工具参数三条 sink 都收敛到这里。
     # 为空时不装任何 sink，provider 走非流式路径，行为与加这个能力之前逐点相同。
     stream: SessionStream | None = None
@@ -391,6 +396,95 @@ def _todo_event_payload(call: ToolCall, outcome: str) -> dict[str, Any] | None:
     return {"items": normalized}
 
 
+_PLAN_CONFIRM_TOOL = "schedule_confirm_write_plan"
+_PLAN_WRITE_TOOLS = frozenset(
+    {"schedule_create_item", "schedule_update_item", "schedule_delete_item"}
+)
+# 事件写入侧对确认卡写路径脱敏——只留标识与控制键；排班正文（title/日期/时间）不进日志。
+# 写工具入参不含 `reason`（`extra="forbid"` → 是无效入参）；非法调用带的 `reason` 文本同样不落日志。
+_SCHEDULE_WRITE_KEEP_KEYS = ("id", "planId", "rowId", "toInbox", "expectedVersion")
+
+
+def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
+    """确认卡计划正文不进会话事件日志（11 契约 §1 硬规则）。
+
+    - `schedule_confirm_write_plan`：`rows[*]` 携带排班正文
+      （title/plainDate/startsAt/endsAt/reason）→ 只留 `rowId` / `op` / `targetId` 与
+      `rows_count`，正文只在进程内存里。
+    - 三个写工具（`schedule_create_item` / `_update_item` / `_delete_item`）：显式传入的排班字段
+      （含冲突调整重试的时间覆盖与同值 body）→ 只留 `id` / `planId` / `rowId` / `toInbox` /
+      `expectedVersion`，其余不落日志（含非法调用带的 `reason` 文本）。
+    别的工具原样返回。
+    """
+    raw = arguments if isinstance(arguments, dict) else {}
+    if name == _PLAN_CONFIRM_TOOL:
+        out = {key: value for key, value in raw.items() if key != "rows"}
+        rows = raw.get("rows")
+        if isinstance(rows, list):
+            out["rows_count"] = len(rows)
+            out["rows"] = [
+                {k: row[k] for k in ("rowId", "op", "targetId") if k in row}
+                for row in rows
+                if isinstance(row, dict)
+            ]
+        return out
+    if name in _PLAN_WRITE_TOOLS and _on_plan_write_path(raw):
+        # 只脱敏确认卡写路径（入参里带确认卡引用键）；非确认卡写路径行为不变。
+        return {key: value for key, value in raw.items() if key in _SCHEDULE_WRITE_KEEP_KEYS}
+    return dict(raw)
+
+
+def _on_plan_write_path(raw: dict[str, Any]) -> bool:
+    """这次写工具调用是不是确认卡写路径：入参里出现确认卡引用键（`planId` 或 `rowId`）。
+
+    按「键出现」判定，不要求两键都是合法字符串：非法形状（`planId=123`、只带 `planId`）
+    同样是模型引用确认卡，其参数与校验错误文本也必须脱敏，否则非法调用反而漏正文。
+    """
+    return "planId" in raw or "rowId" in raw
+
+
+def _redact_write_result(name: str, arguments: Any, content: str) -> str:
+    """确认卡写路径的 `tool/result` 不回显整条 item（排班正文不进 tool/result 与后续上下文）。"""
+    raw = arguments if isinstance(arguments, dict) else {}
+    if name not in _PLAN_WRITE_TOOLS or not _on_plan_write_path(raw) or not content:
+        return content
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        # 非 JSON 内容里只有**入参校验错误**会带入参值：`dispatch` 在 `args_model.model_validate`
+        # 失败时产出的 `工具 {name} 的入参不合法：{ValidationError}`（Pydantic `input_value`）。
+        # 其余纯文本结果（审批被拒「没有获得批准：…」、取消、只读档位围栏拒绝、日志写失败等）
+        # 是内核自产、不含入参值 —— 保持原样，不得误改成「入参不合法」。
+        prefix = f"工具 {name} 的入参不合法"
+        if not content.startswith(prefix):
+            return content
+        return f"工具 {name} 的入参不合法（确认卡写路径，不回显入参值）"
+    if not isinstance(payload, dict):
+        return content
+    item = payload.get("item")
+    if isinstance(item, dict):
+        # 任何排班正文字段都不留在 tool/result：只留标识（结果回卡与单行撤销要 id）。
+        payload = {**payload, "item": {key: item[key] for key in ("id",) if key in item}}
+        return json.dumps(payload, ensure_ascii=False)
+    return content
+
+
+def _redact_plan_blocks(blocks: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`model/response.blocks` / `model/attempt.partial_blocks` 里的工具调用同样脱敏。"""
+    out: list[dict[str, Any]] = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "tool-call":
+            out.append(
+                {
+                    **block,
+                    "arguments": _redact_plan_arguments(block.get("name"), block.get("arguments")),
+                }
+            )
+        else:
+            out.append(block)
+    return out
+
+
 def _approval_request_payload(
     step_id: str, call: ToolCall, brief: str | None = None
 ) -> dict[str, Any]:
@@ -403,13 +497,23 @@ def _approval_request_payload(
         "step_id": step_id,
         "tool_call_id": call.id,
         "name": call.name,
-        "arguments": call.arguments,
+        "arguments": _redact_plan_arguments(call.name, call.arguments),
     }
     if call.name == "exit_plan_mode":
         payload["purpose"] = "plan-review"
         payload["plan"] = call.arguments.get("plan", "")
     if brief:
         payload["brief"] = brief
+    plan_id, row_id = call.arguments.get("planId"), call.arguments.get("rowId")
+    if (
+        call.name in ("schedule_create_item", "schedule_update_item", "schedule_delete_item")
+        and isinstance(plan_id, str)
+        and isinstance(row_id, str)
+    ):
+        # 确认卡凭证消费留痕（ADR-0083 G4）：沿用 `approval/request`，带 source/plan_id/row_id。
+        payload["source"] = "plan_card"
+        payload["plan_id"] = plan_id
+        payload["row_id"] = row_id
     return payload
 
 
@@ -441,6 +545,7 @@ async def _dispatch_batch(
         session=session,
         plan_active=fold_plan_mode(prefix),
         question_gate=None if session is None else session.question_gate,
+        plan_gate=None if session is None else session.plan_gate,
         goal=fold_goal(prefix),
         todos=project(prefix, "todos")["value"],
         human_driven=opened_by_human(prefix),
@@ -543,7 +648,7 @@ async def _dispatch_batch(
             "step_id": step_id,
             "tool_call_id": call.id,
             "outcome": dispatched.result.outcome,
-            "content": dispatched.result.content,
+            "content": _redact_write_result(call.name, call.arguments, dispatched.result.content),
         }
         if dispatched.result.meta is not None:
             result_payload.update(dispatched.result.meta)
@@ -879,7 +984,9 @@ async def _provider_error(
                     "step_id": step_id,
                     "status": "error",
                     "error_code": failure.code,
-                    "partial_blocks": [block.model_dump(mode="json") for block in partial_blocks],
+                    "partial_blocks": _redact_plan_blocks(
+                        [block.model_dump(mode="json") for block in partial_blocks]
+                    ),
                 },
             )
         ]
@@ -1780,9 +1887,15 @@ async def _run_steps(
                     {
                         "step_id": step_id,
                         "content": generated.content,
-                        "blocks": [block.model_dump(mode="json") for block in generated.blocks],
+                        "blocks": _redact_plan_blocks(
+                            [block.model_dump(mode="json") for block in generated.blocks]
+                        ),
                         "tool_calls": [
-                            call.model_dump(mode="json") for call in generated.tool_calls
+                            {
+                                **call.model_dump(mode="json"),
+                                "arguments": _redact_plan_arguments(call.name, call.arguments),
+                            }
+                            for call in generated.tool_calls
                         ],
                         "usage": generated.usage.model_dump(mode="json"),
                         "finish_reason": generated.finish_reason,

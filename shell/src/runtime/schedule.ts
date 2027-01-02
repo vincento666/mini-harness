@@ -10,7 +10,7 @@ export interface ActiveTimer { itemId: string; mode?: string; startedAt?: string
 export interface ScheduleProposalOperation { id: string; type?: string; state: "pending" | "applied" | "rejected"; baseVersion?: number | null; record: ScheduleItem; }
 export interface ScheduleProposal { id: string; actor?: string; state: string; operations: ScheduleProposalOperation[]; }
 export type ScheduleItemPatch = Partial<Pick<ScheduleItem, "title" | "kind" | "status" | "plainDate" | "endsDate" | "startsAt" | "endsAt" | "estimatedMinutes" | "projectId" | "stageId" | "assigneeId" | "timelineRank">>;
-export interface ScheduleItemCreate { title: string; kind: ScheduleKind; projectId: string; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; estimatedMinutes?: number | null; stageId?: string | null; }
+export interface ScheduleItemCreate { id?: string; title: string; kind: ScheduleKind; projectId: string; status?: ScheduleStatus; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; estimatedMinutes?: number | null; stageId?: string | null; assigneeId?: string | null; timelineRank?: string | null; refTaskId?: string | null; }
 export interface ScheduleState { workspace?: Record<string, unknown> | null; today: string; rangeStart: string; rangeEnd: string; projects: ScheduleProject[]; items: ScheduleItem[]; stages?: ScheduleStage[]; activeTimer?: ActiveTimer | null; }
 export interface ScheduleMeta { epoch: string; revision: number; }
 export type ScheduleReady = { type: "schedule/ready"; epoch: string; revision: number }; export type ScheduleResync = { type: "schedule/resync"; epoch: string; revision: number; reason?: string };
@@ -49,6 +49,13 @@ export async function createScheduleItem(body: ScheduleItemCreate): Promise<Sche
   if (!response.ok) throw await failure(response);
   const raw = (await response.json()) as { item?: ScheduleItem } & Partial<ScheduleItem>;
   return { item: (raw.item ?? raw) as ScheduleItem, ...metaOf(response) };
+}
+/** 删除一条日程项（单行撤销：新建行撤销时要删掉写出来的条目）。 */
+export async function deleteScheduleItem(id: string): Promise<ScheduleMeta & { deleted: boolean; id: string }> {
+  const response = await request(`/schedule/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await failure(response);
+  const raw = (await response.json().catch(() => ({}))) as { deleted?: boolean; id?: string };
+  return { deleted: raw.deleted ?? true, id: raw.id ?? id, ...metaOf(response) };
 }
 export async function fetchPendingProposals(): Promise<ScheduleMeta & { proposals: ScheduleProposal[] }> {
   const response = await request("/schedule/proposals?state=pending");

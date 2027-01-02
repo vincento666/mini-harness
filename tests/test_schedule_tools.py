@@ -40,7 +40,7 @@ async def _call(defs: dict[str, Any], name: str, args: dict[str, Any], tmp_path:
 async def test_schedule_tools_schema_projection_and_required_filter(tmp_path: Path) -> None:
     defs = _tools(lambda request: httpx.Response(200, json={}))
     assert tuple(defs) == st.SCHEDULE_TOOL_NAMES
-    assert [defs[n].mutates for n in st.SCHEDULE_TOOL_NAMES] == [False, False, False, True, True, True]
+    assert [defs[n].mutates for n in st.SCHEDULE_TOOL_NAMES] == [False, False, False, True, True, True, False]
     assert all(d.args_model.model_json_schema()["additionalProperties"] is False and "model" not in d.args_model.model_json_schema()["properties"] and "tier" not in d.args_model.model_json_schema()["properties"] for d in defs.values())
     items = [
         {"id": "A", "title": "a", "kind": "task", "status": "planned", "projectId": "p1", "plainDate": "2026-12-28", "notes": "heavy", "version": 1},

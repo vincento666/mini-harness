@@ -60,6 +60,26 @@ class UnavailableQuestionGate:
 UNAVAILABLE_QUESTION_GATE: QuestionGate = UnavailableQuestionGate()
 
 
+class PlanGate(Protocol):
+    """确认卡计划（`schedule_confirm_write_plan`）的应答门：返回答案串；问不到人返回 None。
+
+    与 `QuestionGate` 同形（`question_id` 即 `plan_id`），等待不绑宿主超时；过期判定惰性
+    （读 / 应答 / 执行 / 渲染时比较 `expires_at`，见 `tools/schedule_plan.py`）。
+    """
+
+    async def request(self, *, plan_id: str, question: str) -> str | None: ...
+
+
+class UnavailablePlanGate:
+    """无人值守 / 子代理 / 成员会话的默认门：立即说问不到人，不伪造答案（不继承放行）。"""
+
+    async def request(self, *, plan_id: str, question: str) -> str | None:
+        return None
+
+
+UNAVAILABLE_PLAN_GATE: PlanGate = UnavailablePlanGate()
+
+
 @dataclass(frozen=True)
 class DispatchContext:
     """一次派发能看到的全部事实：工具只读它，不读进程内状态。
@@ -82,6 +102,8 @@ class DispatchContext:
     # 计划模式（M14c）：派发前拦写类工具；由步循环按日志算好传进来。
     plan_active: bool = False
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
+    # 确认卡应答门（`schedule_confirm_write_plan`）：缺省无人值守（不伪造答案）。
+    plan_gate: PlanGate = UNAVAILABLE_PLAN_GATE
     # 目标轮次策略（M13）：`todo` 的并行纪律读它；缺省即部署默认。
     goal_policy: GoalPolicy = field(default_factory=GoalPolicy)
     # 目标快照（M13）：派发前按日志折好传进来，工具不自己读日志。
@@ -105,6 +127,7 @@ class DispatchContext:
         session: SessionEnv | None = None,
         plan_active: bool = False,
         question_gate: QuestionGate | None = None,
+        plan_gate: PlanGate | None = None,
         goal: GoalSnapshot | None = None,
         todos: Sequence[Mapping[str, Any]] = (),
         human_driven: bool = True,
@@ -120,6 +143,7 @@ class DispatchContext:
             session=session,
             plan_active=plan_active,
             question_gate=UNAVAILABLE_QUESTION_GATE if question_gate is None else question_gate,
+            plan_gate=UNAVAILABLE_PLAN_GATE if plan_gate is None else plan_gate,
             goal_policy=settings.goal,
             goal=goal,
             todos=todos,
