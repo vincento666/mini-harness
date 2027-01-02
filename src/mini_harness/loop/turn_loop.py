@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -75,6 +74,15 @@ from mini_harness.tools.fences import (
     PlanGate,
     QuestionGate,
     reads_from_records,
+)
+from mini_harness.tools.log_policy import (
+    LogWritePolicy,
+    approval_trace,
+    policy_for,
+    redact_arguments,
+    redact_blocks,
+    redact_chunk,
+    redact_result,
 )
 from mini_harness.tools.registry import (
     CAPABILITY_ASK_USER,
@@ -232,7 +240,7 @@ class SessionEnv:
     components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
-    # 确认卡应答门（`schedule_confirm_write_plan`）：缺省无人值守；宿主挂 HostPlanGate。
+    # 计划确认卡应答门：缺省无人值守；宿主挂 HostPlanGate。
     plan_gate: PlanGate = UNAVAILABLE_PLAN_GATE
     # 会话层统一增量流（session-stream）：正文、思考、工具参数三条 sink 都收敛到这里。
     # 为空时不装任何 sink，provider 走非流式路径，行为与加这个能力之前逐点相同。
@@ -396,97 +404,8 @@ def _todo_event_payload(call: ToolCall, outcome: str) -> dict[str, Any] | None:
     return {"items": normalized}
 
 
-_PLAN_CONFIRM_TOOL = "schedule_confirm_write_plan"
-_PLAN_WRITE_TOOLS = frozenset(
-    {"schedule_create_item", "schedule_update_item", "schedule_delete_item"}
-)
-# 事件写入侧对确认卡写路径脱敏——只留标识与控制键；排班正文（title/日期/时间）不进日志。
-# 写工具入参不含 `reason`（`extra="forbid"` → 是无效入参）；非法调用带的 `reason` 文本同样不落日志。
-_SCHEDULE_WRITE_KEEP_KEYS = ("id", "planId", "rowId", "toInbox", "expectedVersion")
-
-
-def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
-    """确认卡计划正文不进会话事件日志（11 契约 §1 硬规则）。
-
-    - `schedule_confirm_write_plan`：`rows[*]` 携带排班正文
-      （title/plainDate/startsAt/endsAt/reason）→ 只留 `rowId` / `op` / `targetId` 与
-      `rows_count`，正文只在进程内存里。
-    - 三个写工具（`schedule_create_item` / `_update_item` / `_delete_item`）：显式传入的排班字段
-      （含冲突调整重试的时间覆盖与同值 body）→ 只留 `id` / `planId` / `rowId` / `toInbox` /
-      `expectedVersion`，其余不落日志（含非法调用带的 `reason` 文本）。
-    别的工具原样返回。
-    """
-    raw = arguments if isinstance(arguments, dict) else {}
-    if name == _PLAN_CONFIRM_TOOL:
-        out = {key: value for key, value in raw.items() if key != "rows"}
-        rows = raw.get("rows")
-        if isinstance(rows, list):
-            out["rows_count"] = len(rows)
-            out["rows"] = [
-                {k: row[k] for k in ("rowId", "op", "targetId") if k in row}
-                for row in rows
-                if isinstance(row, dict)
-            ]
-        return out
-    if name in _PLAN_WRITE_TOOLS and _on_plan_write_path(raw):
-        # 只脱敏确认卡写路径（入参里带确认卡引用键）；非确认卡写路径行为不变。
-        return {key: value for key, value in raw.items() if key in _SCHEDULE_WRITE_KEEP_KEYS}
-    return dict(raw)
-
-
-def _on_plan_write_path(raw: dict[str, Any]) -> bool:
-    """这次写工具调用是不是确认卡写路径：入参里出现确认卡引用键（`planId` 或 `rowId`）。
-
-    按「键出现」判定，不要求两键都是合法字符串：非法形状（`planId=123`、只带 `planId`）
-    同样是模型引用确认卡，其参数与校验错误文本也必须脱敏，否则非法调用反而漏正文。
-    """
-    return "planId" in raw or "rowId" in raw
-
-
-def _redact_write_result(name: str, arguments: Any, content: str) -> str:
-    """确认卡写路径的 `tool/result` 不回显整条 item（排班正文不进 tool/result 与后续上下文）。"""
-    raw = arguments if isinstance(arguments, dict) else {}
-    if name not in _PLAN_WRITE_TOOLS or not _on_plan_write_path(raw) or not content:
-        return content
-    try:
-        payload = json.loads(content)
-    except ValueError:
-        # 非 JSON 内容里只有**入参校验错误**会带入参值：`dispatch` 在 `args_model.model_validate`
-        # 失败时产出的 `工具 {name} 的入参不合法：{ValidationError}`（Pydantic `input_value`）。
-        # 其余纯文本结果（审批被拒「没有获得批准：…」、取消、只读档位围栏拒绝、日志写失败等）
-        # 是内核自产、不含入参值 —— 保持原样，不得误改成「入参不合法」。
-        prefix = f"工具 {name} 的入参不合法"
-        if not content.startswith(prefix):
-            return content
-        return f"工具 {name} 的入参不合法（确认卡写路径，不回显入参值）"
-    if not isinstance(payload, dict):
-        return content
-    item = payload.get("item")
-    if isinstance(item, dict):
-        # 任何排班正文字段都不留在 tool/result：只留标识（结果回卡与单行撤销要 id）。
-        payload = {**payload, "item": {key: item[key] for key in ("id",) if key in item}}
-        return json.dumps(payload, ensure_ascii=False)
-    return content
-
-
-def _redact_plan_blocks(blocks: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`model/response.blocks` / `model/attempt.partial_blocks` 里的工具调用同样脱敏。"""
-    out: list[dict[str, Any]] = []
-    for block in blocks:
-        if isinstance(block, dict) and block.get("type") == "tool-call":
-            out.append(
-                {
-                    **block,
-                    "arguments": _redact_plan_arguments(block.get("name"), block.get("arguments")),
-                }
-            )
-        else:
-            out.append(block)
-    return out
-
-
 def _approval_request_payload(
-    step_id: str, call: ToolCall, brief: str | None = None
+    step_id: str, call: ToolCall, policy: LogWritePolicy, brief: str | None = None
 ) -> dict[str, Any]:
     """`approval/request` 的形状；计划复核额外带 `purpose` 与计划正文（M14c）。
 
@@ -497,23 +416,17 @@ def _approval_request_payload(
         "step_id": step_id,
         "tool_call_id": call.id,
         "name": call.name,
-        "arguments": _redact_plan_arguments(call.name, call.arguments),
+        "arguments": redact_arguments(policy, call.arguments),
     }
     if call.name == "exit_plan_mode":
         payload["purpose"] = "plan-review"
         payload["plan"] = call.arguments.get("plan", "")
     if brief:
+        # A-7 审批简报：宿主的审批门只看这条落盘记录，壳的审批条也只读它。
         payload["brief"] = brief
-    plan_id, row_id = call.arguments.get("planId"), call.arguments.get("rowId")
-    if (
-        call.name in ("schedule_create_item", "schedule_update_item", "schedule_delete_item")
-        and isinstance(plan_id, str)
-        and isinstance(row_id, str)
-    ):
-        # 确认卡凭证消费留痕（ADR-0083 G4）：沿用 `approval/request`，带 source/plan_id/row_id。
-        payload["source"] = "plan_card"
-        payload["plan_id"] = plan_id
-        payload["row_id"] = row_id
+    # 确认卡凭证消费留痕（ADR-0083 G4）：随工具声明的日志策略走，`source`/`plan_id`/`row_id`
+    # 由 `approval_trace` 给出（内核零 schedule 字面量，ADR-0084）。
+    payload.update(approval_trace(policy, call.arguments))
     return payload
 
 
@@ -577,7 +490,7 @@ async def _dispatch_batch(
             [
                 (
                     "tool/call",
-                    _approval_request_payload(step_id, call),
+                    _approval_request_payload(step_id, call, policy_for(tool.lookup(call.name))),
                 )
             ],
         )
@@ -598,7 +511,9 @@ async def _dispatch_batch(
             [
                 (
                     "approval/request",
-                    _approval_request_payload(step_id, call, brief),
+                    _approval_request_payload(
+                        step_id, call, policy_for(tool.lookup(call.name)), brief
+                    ),
                 )
             ],
         )
@@ -648,7 +563,12 @@ async def _dispatch_batch(
             "step_id": step_id,
             "tool_call_id": call.id,
             "outcome": dispatched.result.outcome,
-            "content": _redact_write_result(call.name, call.arguments, dispatched.result.content),
+            "content": redact_result(
+                policy_for(tool.lookup(call.name)),
+                call.name,
+                call.arguments,
+                dispatched.result.content,
+            ),
         }
         if dispatched.result.meta is not None:
             result_payload.update(dispatched.result.meta)
@@ -876,11 +796,15 @@ def _capture_sinks(
     capture: _StepCapture,
     producer: ChunkProducer | None,
     delta_state: DeltaState | None = None,
+    *,
+    tools: ToolPolicy,
 ) -> tuple[DeltaSink | None, ReasoningSink | None, ToolDeltaSink | None]:
     """把 provider sink 包成「先收前缀、再交给 chunk 生产者」；生产者没有也收。
 
     工具参数片段不写 `_StepCapture`，也不碰 `streamed_any` / `first_delta_at`：
     那是正文与思考的取消分叉与首 token 指标才认的事实（design §2.3）。
+    片段进 durable `assistant/chunk` 之前先过工具声明的日志策略（ADR-0084）：
+    不是原样档的工具，片段只留空串（不落正文），块边界照发。
     """
 
     async def text(text_value: str) -> None:
@@ -902,8 +826,11 @@ def _capture_sinks(
             await producer.reasoning(index, text_value)
 
     async def tool(_step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
-        if producer is not None:
-            await producer.tool(index, call_id, name, fragment)
+        if producer is None:
+            return
+        await producer.tool(
+            index, call_id, name, redact_chunk(policy_for(tools.lookup(name)), fragment)
+        )
 
     return text, reasoning, tool
 
@@ -971,6 +898,8 @@ async def _provider_error(
     steps: int,
     retry_events: Sequence[tuple[str, dict[str, Any]]],
     partial_blocks: Sequence[Block] = (),
+    *,
+    tool: ToolPolicy,
 ) -> TurnOutcome:
     """provider 失败作为**步**收尾：有前缀先写 attempt，再 `error/model` + `step/end`（design D7）。
 
@@ -984,8 +913,8 @@ async def _provider_error(
                     "step_id": step_id,
                     "status": "error",
                     "error_code": failure.code,
-                    "partial_blocks": _redact_plan_blocks(
-                        [block.model_dump(mode="json") for block in partial_blocks]
+                    "partial_blocks": redact_blocks(
+                        tool, [block.model_dump(mode="json") for block in partial_blocks]
                     ),
                 },
             )
@@ -1153,7 +1082,7 @@ async def _recover_overflowed_request(
     if isinstance(compacted, ProviderFailure):
         if producer is not None:
             await producer.close()
-        return await _provider_error(log, step_id, compacted, steps, [])
+        return await _provider_error(log, step_id, compacted, steps, [], tool=components.tool)
 
     reread = read_events(log.path)
     if isinstance(reread, LogReadFailure):
@@ -1221,7 +1150,7 @@ async def _recover_overflowed_request(
                 ),
                 attempts,
             )
-        return await _provider_error(log, step_id, generated, steps, attempts)
+        return await _provider_error(log, step_id, generated, steps, attempts, tool=components.tool)
     return _RetriedRequest(generated=generated, retry_events=attempts)
 
 
@@ -1457,7 +1386,7 @@ async def run_turn(
         if quote is not None:
             payload["quote"] = dict(quote)
         if message_trigger is not None:
-            # 定时任务触发的这条消息（加法字段）：`{"kind": "schedule", "id": <task_id>}`。
+            # 外部触发消息（加法字段）：来源自己填 `kind` 与 `id`（如定时任务）。
             # 人在壳里发的消息没有这一项，旧记录缺它仍是合法历史。
             payload["trigger"] = dict(message_trigger)
         if user_attachments:
@@ -1713,7 +1642,9 @@ async def _run_steps(
             tool_sink = None
         else:
             producer = ChunkProducer(env.stream, step_id)
-            text_sink, reasoning_sink, tool_sink = _capture_sinks(capture, producer, delta_state)
+            text_sink, reasoning_sink, tool_sink = _capture_sinks(
+                capture, producer, delta_state, tools=tool
+            )
 
         failure = _append_all(log, [("step/start", {"step_id": step_id})])
         if failure is not None:
@@ -1753,7 +1684,7 @@ async def _run_steps(
             if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
                 return _turn_failure(compacted, steps)
             if isinstance(compacted, ProviderFailure):
-                return await _provider_error(log, step_id, compacted, steps, [])
+                return await _provider_error(log, step_id, compacted, steps, [], tool=tool)
             events = read_events(log.path)
             if isinstance(events, LogReadFailure):
                 return _turn_failure(events, steps)
@@ -1824,7 +1755,7 @@ async def _run_steps(
                     assert env.stream is not None
                     producer = ChunkProducer(env.stream, step_id)
                     text_sink, reasoning_sink, tool_sink = _capture_sinks(
-                        capture, producer, delta_state
+                        capture, producer, delta_state, tools=tool
                     )
                 # provider 报出的超限先压一次再重试一次；救不动时与估算兜底同一个结果
                 # （不变量 D）：不写 `error/model`。
@@ -1868,7 +1799,7 @@ async def _run_steps(
                     delta_state=delta_state,
                 )
             return await _provider_error(
-                log, step_id, generated, steps, retry_events, capture.blocks()
+                log, step_id, generated, steps, retry_events, capture.blocks(), tool=tool
             )
 
         if cancel.is_set() and delta_state.streamed_any:
@@ -1887,13 +1818,15 @@ async def _run_steps(
                     {
                         "step_id": step_id,
                         "content": generated.content,
-                        "blocks": _redact_plan_blocks(
-                            [block.model_dump(mode="json") for block in generated.blocks]
+                        "blocks": redact_blocks(
+                            tool, [block.model_dump(mode="json") for block in generated.blocks]
                         ),
                         "tool_calls": [
                             {
                                 **call.model_dump(mode="json"),
-                                "arguments": _redact_plan_arguments(call.name, call.arguments),
+                                "arguments": redact_arguments(
+                                    policy_for(tool.lookup(call.name)), call.arguments
+                                ),
                             }
                             for call in generated.tool_calls
                         ],

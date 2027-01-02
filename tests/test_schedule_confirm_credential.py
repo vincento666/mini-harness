@@ -23,6 +23,26 @@ from test_schedule_confirm_card_http import (
     _transport,
 )
 
+
+def _redact_write_result(name: str, plan_id: str, content: str) -> str:
+    """按工具自己声明的日志策略过结果侧（原 `turn_loop._redact_write_result` 的等价调用）。"""
+    import httpx
+
+    from mini_harness.tools import schedule_tools as st
+    from mini_harness.tools.log_policy import policy_for, redact_result
+    from mini_harness.tools.registry import ToolRegistry
+
+    registry = ToolRegistry(
+        st.schedule_tool_definitions(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200)),
+            base_url="http://127.0.0.1:9",
+            token="t",
+        )
+    )
+    policy = policy_for(registry.lookup(name))
+    return redact_result(policy, name, {"planId": plan_id, "rowId": "r2"}, content)
+
+
 _UPDATE_ROW = {
     "rowId": "r2",
     "op": "update",
@@ -134,15 +154,9 @@ async def test_conflict_retry_same_intent_reuses_credential(tmp_path: Path) -> N
         body = json.loads(res.result.content)
         assert body["error"]["code"] == "SCHEDULE_CONFLICT"
         assert body["error"]["detail"] == "已有计划无法覆盖"
-        # 同形状再经 turn_loop 的 `_redact_write_result`（JSON 分支只收 item，不碰 error 信封）
-        from mini_harness.loop.turn_loop import _redact_write_result
-
+        # 同形状再经日志策略（JSON 分支只收 item，不碰 error 信封）
         redacted = json.loads(
-            _redact_write_result(
-                "schedule_update_item",
-                {"planId": plan_id, "rowId": "r2"},
-                res.result.content,
-            )
+            _redact_write_result("schedule_update_item", plan_id, res.result.content)
         )
         assert redacted["error"]["code"] == "SCHEDULE_CONFLICT"
         assert redacted["error"]["detail"] == "已有计划无法覆盖"
@@ -366,8 +380,6 @@ def _conflict_plain_transport(kind: str) -> httpx.MockTransport:
 
 async def test_conflict_409_shapes_keep_code_and_reason_on_plan_path(tmp_path: Path) -> None:
     """确认卡写路径上 409 的码映射与原因在脱敏后仍完整保留（legacy 字符串 / 纯文本形状）。"""
-    from mini_harness.loop.turn_loop import _redact_write_result
-
     for kind, want_code, want_detail in (
         ("plain", "SCHEDULE_VERSION_CONFLICT", "HTTP 409"),
         ("legacy", "SCHEDULE_VERSION_CONFLICT", "已有计划无法覆盖"),
@@ -393,9 +405,7 @@ async def test_conflict_409_shapes_keep_code_and_reason_on_plan_path(tmp_path: P
         assert body["error"]["detail"] == want_detail, kind
         # 脱敏后（确认卡写路径）错误信封一字不动
         redacted = json.loads(
-            _redact_write_result(
-                "schedule_update_item", {"planId": plan_id, "rowId": "r2"}, res.result.content
-            )
+            _redact_write_result("schedule_update_item", plan_id, res.result.content)
         )
         assert redacted["error"]["code"] == want_code
         assert redacted["error"]["detail"] == want_detail

@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import Field, field_validator
 
 from mini_harness.tools.fences import DispatchContext, path_key
+from mini_harness.tools.log_policy import PASSTHROUGH
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
 DEFAULT_READ_LIMIT = 2000
@@ -290,6 +291,7 @@ def file_tool_definitions() -> list[ToolDefinition]:
             mutates=True,
             concurrency="exclusive",
             run=write_file,
+            log_policy=PASSTHROUGH,
         ),
         ToolDefinition(
             name="edit",
@@ -298,6 +300,7 @@ def file_tool_definitions() -> list[ToolDefinition]:
             mutates=True,
             concurrency="exclusive",
             run=edit_file,
+            log_policy=PASSTHROUGH,
         ),
         ToolDefinition(
             name="glob",
