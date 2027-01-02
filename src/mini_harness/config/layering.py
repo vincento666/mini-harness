@@ -61,6 +61,8 @@ BUILTIN_DEFAULTS: dict[str, Any] = {
     "team": None,
     # 记忆开关：只有配置文件一个来源；`None` 等价于 `recall = false`。
     "memory": None,
+    # 集成配置：只有配置文件一个来源；`None` 等价于 `[integrations.schedule]` 全取缺省。
+    "integrations": None,
     "session_dir": None,
     "workspace": None,
     # 显式 HTTP 代理（`add-http-proxy`）：不给就是直连，与加这个键之前完全一致。
@@ -102,6 +104,7 @@ class EffectiveSettings:
     goal: dict[str, Any] | None
     team: dict[str, Any] | None
     memory: dict[str, Any] | None
+    integrations: dict[str, Any] | None
     session_dir: str | None
     workspace: str | None
     # 显式代理 URL；`None` 是直连。它**不**进 `session/start` 的配置快照（可能含凭据）。
