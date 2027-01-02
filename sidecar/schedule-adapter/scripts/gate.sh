@@ -21,7 +21,8 @@ PINNED = (
 )
 # 通过数下限：冻结基线 92 条 + 本轮契约用例，减去钉住的 1 条；用例被删或被跳过会跌破。
 # 2027-01-02（F2）：基线 135 → 本轮新增 3 条 canonical 端点面／单条目读用例，下限同步抬到 138。
-MIN_PASSED = 138
+# 2027-01-02（CAS）：新增 11 条用例（副本 CAS 4 条 + 适配层 A1–A5／D-5／并发 7 条），实测通过数 149，下限抬到 149。
+MIN_PASSED = 149
 data = json.load(open(sys.argv[1]))
 failed = [
     f"{suite['name'].rsplit('/', 1)[-1]}::{case['title']}"

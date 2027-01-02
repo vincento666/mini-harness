@@ -160,7 +160,8 @@ async def test_schedule_write_approval_brief_carries_the_four_sections(tmp_path:
     assert [n for n in st.SCHEDULE_TOOL_NAMES if defs[n].approval_brief is not None] == [st.TOOL_CREATE_ITEM, st.TOOL_UPDATE_ITEM, st.TOOL_DELETE_ITEM]
     update = await _brief(defs, st.TOOL_UPDATE_ITEM, {"id": "T03", "title": "新标题", "expectedVersion": 3, "reason": "标题写错了"}, tmp_path)
     assert [line.split("】", 1)[0] + "】" for line in update.splitlines()] == ["【状态】", "【schema】", "【上下文】", "【改动理由】"]
-    assert "version=3" in update and "epoch=e1，revision=17" in update and "不能假定 CAS" in update and "本次带 expectedVersion=3" in update
+    assert "version=3" in update and "epoch=e1，revision=17" in update and "服务端做 CAS 判定" in update and "SCHEDULE_VERSION_CONFLICT" in update and "本次带 expectedVersion=3" in update
+    assert "不能假定 CAS" not in update
     assert "title（字符串，1-80 字符）" in update and "expectedVersion（整数 ≥ 1 或 null" in update and "静默丢弃" in update and "不触发级联" in update
     assert "项目一" in update and "阶段一" in update and "关联任务" in update and "2026-12-28" in update and "2026-12-01 → 2026-12-31" in update
     assert update.endswith("【改动理由】标题写错了")
@@ -276,4 +277,22 @@ async def test_host_schedule_proxy_follows_the_config_switch(tmp_path: Path, mon
         assert host_cli._SCHEDULE_PROXY_TIMEOUT.read is None
     finally:
         await server.close()
+# fmt: on
+# fmt: off
+async def test_schedule_tools_cas_wording_and_conflict_passthrough(tmp_path: Path) -> None:
+    """A7：写工具的 expectedVersion 文案按 D-7 改为 CAS 口径；409 结构化为 TOOL_IO_FAILED + 原码 + details 透传。"""
+    defs = _tools(lambda request: httpx.Response(200, json={}))
+    for name in (st.TOOL_UPDATE_ITEM, st.TOOL_DELETE_ITEM):
+        definition = defs[name]
+        field = definition.args_model.model_json_schema()["properties"]["expectedVersion"]
+        described = f"{field.get('description', '')} {definition.description}"
+        assert "CAS" in described and "SCHEDULE_VERSION_CONFLICT" in described
+        assert "不能假定 CAS" not in described and "忽略 expectedVersion" not in described
+    def conflict(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"error": "version conflict for T03: expected 2, found 3", "errorDetail": {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17}})
+    result = await _call(_tools(conflict), st.TOOL_UPDATE_ITEM, {"id": "T03", "expectedVersion": 2, "title": "x", "reason": "改标题"}, tmp_path)
+    error = json.loads(result.content)["error"]
+    assert result.outcome == "TOOL_IO_FAILED"
+    assert error["code"] == "SCHEDULE_VERSION_CONFLICT" and error["retryable"] is False
+    assert error["field"] == "expectedVersion" and error["details"] == {"expectedVersion": 2, "actualVersion": 3}
 # fmt: on

@@ -156,12 +156,13 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-26
-- LastSeen: 2026-12-26
-- Context: D1 6.7 的 UAT 骨架由实现者写「运行中清空 v1 表 → 重载后缩回 v2」，但 ADR-0079 Cost ⑤ 与 `TeamPresetCatalog._candidate` 的 missing 检查都是「保持上一张好表」
-- Observation: 场次表不是规格；期望可能与 ADR 或实现赋值点冲突。独立验收遇到三方不一致时，按 ADR/实现赋值点判 ISSUES 并上报，不按场次表自行降格，也不顺手改实现。清空 v1 表后 legacy 仍在装配期授权集合 allowed 里，候选缺它触发 rejected，旧表保留且 legacy2 仍可派生；已派生成员日志字节不变（sha256 三次相同）。
-- Evidence: `docs/verification/d1-preset-double-read-uat.md`、`docs/adr/0079-preset-double-read-migration-window.md`、`/tmp/d1-uat/u4/`
+- LastSeen: 2027-01-02
+- Reconfirmed: docs/verification/schedule-adapter-cas-real-endpoint.md
+- Context: D1 6.7 的 UAT 骨架由实现者写「运行中清空 v1 表 → 重载后缩回 v2」，但 ADR-0079 Cost ⑤ 与 `TeamPresetCatalog._candidate` 的 missing 检查都是「保持上一张好表」；CAS 补修前对照
+- Observation: 场次表不是规格；期望可能与 ADR 或实现赋值点冲突。独立验收遇到三方不一致时，按 ADR/实现赋值点判 ISSUES 并上报，不按场次表自行降格，也不顺手改实现。清空 v1 表后 legacy 仍在装配期授权集合 allowed 里，候选缺它触发 rejected，旧表保留且 legacy2 仍可派生；已派生成员日志字节不变（sha256 三次相同）。真实端点复验必须带修前对照——同一请求在修前返回什么要记下来，否则「冲突态永远返回 200」也会被判 PASS；三态要一次跑齐（正确版本成功／过期版本冲突／省略即 LWW），只测成功态等于没测。
+- Evidence: `docs/verification/d1-preset-double-read-uat.md`、`docs/adr/0079-preset-double-read-migration-window.md`、`/tmp/d1-uat/u4/`、`docs/verification/schedule-adapter-cas-real-endpoint.md`
 - Why not executable: 判断场次期望与 ADR/实现是否一致要读规格、ADR 与实现赋值点，静态检查覆盖不了语义冲突。
-- Next use: 跑 UAT 前逐条把场次期望对到 spec/ADR/实现赋值点；不一致记 ISSUES 并写明冲突双方，6.7 不勾选
+- Next use: 跑 UAT 前逐条把场次期望对到 spec/ADR/实现赋值点；不一致记 ISSUES 并写明冲突双方，6.7 不勾选；真实端点先跑修前对照再跑修后
 
 ### L-203 真实端点场次先探针模型清单，别名不等于两个模型
 
@@ -190,29 +191,30 @@
 
 ### L-205 钉住式门禁与副本对账要钉「量」；声明了必须真判定；变异锚点 0 次是「施加失败」不是「存活」
 
-- Seen: 3 条（2026-12-31，sidecar 门禁 + vendored core 漂移检查返工；2027-01-02，schedule-integrations-config 变异轮）
+- Seen: 4 条（2026-12-31，sidecar 门禁 + vendored core 漂移检查返工；2027-01-02，schedule-integrations-config 变异轮；2027-01-02，schedule-adapter-cas 变异轮）
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-31
 - LastSeen: 2027-01-02
-- Reconfirmed: docs/verification/schedule-integrations-config-mutation.md
+- Reconfirmed: docs/verification/schedule-integrations-config-mutation.md; docs/verification/schedule-adapter-cas-mutation.md
 - Context: sidecar 门禁只判「失败是否在钉住清单内」；漂移检查对已声明补丁只判「与源不同」；变异锚点写成合并条件行的片段，源码实际多一个 `or p.path not in ("", "/")`，锚点出现 0 次，首轮被记成「施加失败」而非变异结果
-- Observation: 删掉 30 条用例（104 passed / 1 钉住失败）门禁仍 exit 0；把补丁文件改一个字节，漂移仍判 PATCHED 放行。修法：门禁加通过数下限 134，漂移改校验补丁后 sha256（清单缺列判 exit 2）。第一版只写了 `MIN_PASSED = 134` 却没写判定，等于没修——与 L-201「常量没有消费者就是没接线」同型，保留该条并并列。两处都用探针跑出红证（104 passed / 改一字节）才提交。变异脚本必须区分三态——锚点 0 次（施加失败，未真正改坏代码）、锚点多于 1 次（歧义，拒绝施加）、施加成功且测试变红（杀死）。把「施加失败」当「存活」会虚增存活率并掩盖真实缺口；反过来「施加失败」直接跳过也会漏掉该变异。锚点要从当前源码文本抄，不要凭记忆写；源码一改，锚点先失效。
+- Observation: 删掉 30 条用例（104 passed / 1 钉住失败）门禁仍 exit 0；把补丁文件改一个字节，漂移仍判 PATCHED 放行。修法：门禁加通过数下限 134，漂移改校验补丁后 sha256（清单缺列判 exit 2）。第一版只写了 `MIN_PASSED = 134` 却没写判定，等于没修——与 L-201「常量没有消费者就是没接线」同型，保留该条并并列。两处都用探针跑出红证（104 passed / 改一字节）才提交。变异脚本必须区分三态——锚点 0 次（施加失败，未真正改坏代码）、锚点多于 1 次（歧义，拒绝施加）、施加成功且测试变红（杀死）。把「施加失败」当「存活」会虚增存活率并掩盖真实缺口；反过来「施加失败」直接跳过也会漏掉该变异。锚点要从当前源码文本抄，不要凭记忆写；源码一改，锚点先失效。并发控制的变异要覆盖三类退化——字段被剥离、比较方向反、串行队列被绕过；每条被杀的变异要能指认杀死它的用例（≥2 条独立用例才算守住了）。
 - Executor: `sidecar/schedule-adapter/scripts/gate.sh`、`scripts/check-vendored-core-drift.py`
 - Why not executable: 判断「锚点该长什么样」需要读当前源码语义，静态脚本只能验锚点存在与唯一，不能保证它仍指向同一条语义分支。（门禁与漂移两面的判定已由本条 Executor 落地。）
 - Next use: 新增门禁或校验先问「删掉什么会红」，用探针跑出红证再提交；只声明常量不判定不算修；写变异脚本时锚点从源码现抄并断言 `count == 1`；结果表里三态分列，施加失败必须补跑后才能出存活结论；变异轮收尾重新核对锚点是否仍命中
 
 ### L-206 契约与边界的隐含假设要显式化：状态码、拒绝副作用、单写者、副本依赖、体积口径
 
-- Seen: 3 条（2026-12-31，sidecar 适配层返工 + PR-6 收尾）
+- Seen: 4 条（2026-12-31，sidecar 适配层返工 + PR-6 收尾；2027-01-02，CAS 契约复验）
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-31
-- LastSeen: 2026-12-31
-- Context: sidecar 返工：aiWritePolicy 状态码未定、400 仍推进 revision、并发写塌缩、tests/core 越界读盘、PR-6 体积记错
-- Observation: 契约只写「该字段不被写入」没写状态码，实现跟冻结源回 400 自洽但无判据钉住。契约写「校验失败不推进 revision」时，第一版按「已提交写各 +1」修，400 仍推进——根因是缺前置全量校验（冻结源先全量校验再写），修在校验层不在记账层。「单写者」假设下 core 用模块级 `pending` / `currentRoot` 记变更，6 条并发写塌成 1 条记录；要 `AsyncLocalStorage` 隔离加同 root 串行，只做其一仍丢记录或留跨 root 状态。副本只裁 `packages/core`，测试树却读 `web/app/prototype/workspace.tsx`，只能钉住 1 条已知失败。体积口径不写明就记错：PR-6 先记 +1,075，含门禁修复后实为 +1,077。
+- LastSeen: 2027-01-02
+- Reconfirmed: docs/verification/schedule-adapter-cas-real-endpoint.md
+- Context: sidecar 返工：aiWritePolicy 状态码未定、400 仍推进 revision、并发写塌缩、tests/core 越界读盘、PR-6 体积记错；2027-01-02 CAS 补：409 语义与零副作用此前没写进契约
+- Observation: 契约只写「该字段不被写入」没写状态码，实现跟冻结源回 400 自洽但无判据钉住。契约写「校验失败不推进 revision」时，第一版按「已提交写各 +1」修，400 仍推进——根因是缺前置全量校验（冻结源先全量校验再写），修在校验层不在记账层。「单写者」假设下 core 用模块级 `pending` / `currentRoot` 记变更，6 条并发写塌成 1 条记录；要 `AsyncLocalStorage` 隔离加同 root 串行，只做其一仍丢记录或留跨 root 状态。副本只裁 `packages/core`，测试树却读 `web/app/prototype/workspace.tsx`，只能钉住 1 条已知失败。体积口径不写明就记错：PR-6 先记 +1,075，含门禁修复后实为 +1,077。并发控制的契约要写三态（正确版本成功／过期版本冲突／省略即 LWW）与被拒请求零副作用（不落盘、不推进 revision、不发 changed 帧）。
 - Why not executable: 状态码、「修在哪一层」与单写者边界要读契约与冻结源判断；越界读盘要判断哪些路径越出副本范围，哈希对账看不到运行时读了什么。
-- Next use: 契约没写死的请求语义先补判据再实现；被拒请求零副作用；隐含并发假设要显式串行或拒绝；搬测试树先扫它读哪些文件；体积写明自写/整包与增删口径
+- Next use: 契约没写死的请求语义先补判据再实现；被拒请求零副作用；隐含并发假设要显式串行或拒绝；搬测试树先扫它读哪些文件；体积写明自写/整包与增删口径；上游不认识该字段时不得静默剥离——收下 `expectedVersion` 却不下传＝没有 CAS（F8）
 
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 

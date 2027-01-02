@@ -143,7 +143,7 @@ class _ConfirmRef(_WriteArgs):
     rowId: str | None = Field(default=None, pattern=_ID)
 class DeleteItemArgs(_ConfirmRef):
     id: str | None = Field(default=None, pattern=_ID)
-    expectedVersion: int | None = Field(default=None, ge=1)
+    expectedVersion: int | None = Field(default=None, ge=1, description="可选；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW")
 class _InboxField(_ConfirmRef):
     # A-8 已裁：落 inbox 参数（缺省 false，不改变现状）；delete 不接受它。
     toInbox: bool = False
@@ -166,7 +166,7 @@ class CreateItemArgs(_ItemFields):
     endsAt: str | None = Field(default=None, pattern=_END_TIME)
 class UpdateItemArgs(_ItemFields):
     id: str | None = Field(default=None, pattern=_ID)
-    expectedVersion: int | None = Field(default=None, ge=1)
+    expectedVersion: int | None = Field(default=None, ge=1, description="可选；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW")
     title: str | None = Field(default=None, min_length=1, max_length=80)
     kind: Kind | None = None
     projectId: str | None = Field(default=None, pattern=_ID)
@@ -335,7 +335,7 @@ _FIELD_SCHEMA: dict[str, str] = {
     "estimatedMinutes": "estimatedMinutes（整数 ≥ 0 或 null）",
     "timelineRank": "timelineRank（字符串或 null）",
     "refTaskId": "refTaskId（匹配 id 正则或 null）",
-    "expectedVersion": "expectedVersion（整数 ≥ 1 或 null；适配层可能忽略，不能假定 CAS）",
+    "expectedVersion": "expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW）",
 }
 _ITEM_VIEW_FIELDS: tuple[str, ...] = (*SUMMARY_FIELDS, "estimatedMinutes", "timelineRank")
 def _json(value: Any) -> str:
@@ -400,7 +400,7 @@ async def _approval_brief(client: _Schedule, tool: str, args: Any) -> str:
         status_line += f"（epoch={headers.get('x-schedule-epoch')}，revision={_rev(headers)}）"
     if tool != TOOL_CREATE_ITEM:
         expected = fields.get("expectedVersion")
-        status_line += "；适配层忽略 expectedVersion，不能假定 CAS" + (f"（本次带 expectedVersion={expected}）" if expected is not None else "（本次未带）")
+        status_line += "；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT" + (f"（本次带 expectedVersion={expected}）" if expected is not None else "（本次未带，则仍是 last-write-wins）")
     described = "、".join(_FIELD_SCHEMA.get(name, name) for name in fields) or "（无字段）"
     schema_line = (f"本次写入字段：{described}；工具入参禁止未知字段（extra=forbid）；"
                    "core itemBaseSchema 为 z.object 非 strict，未知字段可能被静默丢弃；"
@@ -510,7 +510,7 @@ def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = No
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
         (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态。"), (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
         (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项（非确认卡路径须给 reason）；manual_each 下返回 pending。"),
-        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新（非确认卡路径须给 reason）；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除（非确认卡路径须给 reason）；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
+        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新（非确认卡路径须给 reason）；显式 null 清空；可带 expectedVersion（带则服务端 CAS 判定，冲突回 409 SCHEDULE_VERSION_CONFLICT，不带即 LWW）。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除（非确认卡路径须给 reason）；可带 expectedVersion（带则服务端 CAS 判定，冲突回 409 SCHEDULE_VERSION_CONFLICT）；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
     # 并集：写工具同时带 A-7 审批简报钩子（#289）与日志写入前策略（#290）。
     definitions = [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel", approval_brief=_brief_runner(client, name) if mutates else None, log_policy=_SCHEDULE_WRITE_POLICY if mutates else None) for name, model, mutates, desc in specs]

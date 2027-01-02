@@ -118,6 +118,8 @@
 - `PUT /api/items/{id}` + `X-Schedule-Actor: ai`：applied→`200 {status:"applied", item}`；pending→`202 {status:"pending", item, proposalId, operationId}`；人类无头仍 `200 {item}`。
 - `DELETE /api/items/{id}` + `X-Schedule-Actor: ai`：`auto_apply`→`200 {deleted:true, id}`；`manual_each`→409；人类无头仍 `204`。
 - `expectedVersion`：PUT 放 JSON 体、DELETE 放查询参数（正整数）；匹配 `existing.version` 才写；不匹配→409 `SCHEDULE_VERSION_CONFLICT`，不落盘不写 audit、不推进 revision。省略时保持现有 last-write-wins 语义（旧 UI 不变）。
+- **适配层已实现（2027-01-02，`schedule-adapter-cas` change；人审 D-1…D-7）**：适配进程按本条执行 CAS——带 `expectedVersion` 的 `PUT`／`DELETE` 与目标 item 当前 `version` 不等时回 **409 `SCHEDULE_VERSION_CONFLICT`**（`details={expectedVersion,actualVersion}`、`field="expectedVersion"`、`retryable=false`），**不落盘、不写 audit、不推进 revision、不发 SSE `schedule/changed`**；省略即 LWW（零回归）；`expectedVersion` 非法（非正整数）回 400、零写入；创建态 `POST /api/items` 带 `expectedVersion` 回 400、零写入（不静默忽略）。落点＝**core 副本补丁 P8**（比较与写落在 core 的 per-root 串行队列内，原子）。
+- **词不一致（不在本 change 范围，另记）**：本契约 400 用 `SCHEDULE_INVALID_ARGUMENT`，适配层用 `SCHEDULE_INVALID_INPUT`（11 契约 §9.1 已钉适配层口径）；本 change 不统一这两个词，只在适配层按 `SCHEDULE_INVALID_INPUT` 回。
 
 **SSE 语义**
 
@@ -175,7 +177,7 @@
 | --- | --- | --- | --- |
 | 400 | `SCHEDULE_INVALID_ARGUMENT` | false | 校验失败/非法 id/非法 actor/非法 `expectedVersion`；`field` 指明字段 |
 | 404 | `SCHEDULE_ITEM_NOT_FOUND` / `SCHEDULE_PROPOSAL_NOT_FOUND` / `SCHEDULE_OPERATION_NOT_FOUND` | false | 资源不存在 |
-| 409 | `SCHEDULE_VERSION_CONFLICT` | false | `expectedVersion`/proposal baseVersion 冲突；`details={expectedVersion,actualVersion}`（proposal 用 `baseVersion`/`currentVersion`） |
+| 409 | `SCHEDULE_VERSION_CONFLICT` | false | `expectedVersion`/proposal baseVersion 冲突；`details={expectedVersion,actualVersion}`（proposal 用 `baseVersion`/`currentVersion`）。**适配层已实现（2027-01-02 CAS change）：带 `expectedVersion` 的 items 写与目标 item 当前 `version` 不等即回本行，零写入、不推进 revision** |
 | 409 | `SCHEDULE_OPERATION_NOT_PENDING` | false | 批准/拒绝非 pending 操作 |
 | 409 | `SCHEDULE_APPROVAL_REQUIRED` | false | AI 删除撞上 `manual_each` |
 | 409 | `SCHEDULE_PROJECT_DUPLICATE` | false | 既有项目重名/重 id（原 409 字符串保留） |

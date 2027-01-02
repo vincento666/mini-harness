@@ -3,7 +3,7 @@
 
 判据只有一条：SOURCE.md 清单登记的每个文件，未声明补丁时 sha256 必须等于清单值。
 清单是唯一真源——脚本不读源仓（schedule-workbench）本地路径、不联网取 690eed0，
-因此在任何机器上都能复核同一份副本；补丁 P1–P7 落地后按「已声明补丁」另判：
+因此在任何机器上都能复核同一份副本；补丁 P1–P2 / P8 落地后按「已声明补丁」另判：
 已登记补丁的文件内容必须等于清单登记的补丁后 sha256（不只是与源不同），否则判漂移。
 
 用法：python3 scripts/check-vendored-core-drift.py [--manifest PATH] [--root PATH] [--json]

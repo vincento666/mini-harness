@@ -5,13 +5,14 @@
 **输入**：`08-schedule-fusion-contract.md` · `09-branching-and-migration.md` §7/§8 · `docs/handoff/workbench-migration-plan.md` §6.4/§7 · S3 开工输入盘点（宿主现状 / 壳调用面 / 冻结源语义 / 缺口清单）
 **证据标注**：`measured` = 在仓库或源码实测；`inferred` = 由实测推断；`待核` = 未核实，需人确认。
 **实现进展（2026-12-30）**：§7.1 的 A-7 现状缺口已在 `schedule-integrations-config` 的 apply 分支补齐（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；未 push／未开 PR／未合入），补法归属记录在该 change 的 `tasks.md`「A-7 补法归属（实现记录）」。本文契约条款不变；§1 的适配层形态仍未实施。
+**同步记录（2027-01-02，只改文档与契约面）**：按 `openspec/changes/schedule-adapter-cas`（2027-01-02 人审 D-1…D-7 全按推荐）落地 CAS：§2 表 `POST`／`PUT`／`DELETE` 三行（带 `expectedVersion` 按 CAS 判定，不等回 409 `SCHEDULE_VERSION_CONFLICT`；省略即 LWW；创建态带该字段回 400）、§3 缺口表 CAS 行（未来迭代 → 本 change 实现，落点＝core 副本补丁 P8）、§2.1（点名 CAS 409 不推进 revision）、§6 边界 1（LWW 部分生效 + 与 ADR-0083 §3.4 冲突码集合对齐）、§7.1 第 1 条（去掉「适配层忽略 `expectedVersion`，不能假定 CAS」）。
 **同步记录（2027-01-01，只改文档）**：按 `docs/adr/0083-confirm-card-consumes-approval-gate.md`（第三轮修订 `51ae613b`）§9 清单与 2026-12-31 用户裁决同步本文：§1（硬规则指针与排班日志口径）、§2/§2.1（多字段 PATCH 的 revision 计数）、§4（单行撤销、失败状态码）、§6（LWW 边界 1）、§7.1（A-7 收窄）、§8（A-8 行）、新增 §9（适配层契约口径）。**第 3 行状态已按用户 2027-01-01 裁决升级为「已人审（人审日期 2027-01-01）」；已裁与未裁逐项见 §8 各行与 §9.3。**
 
 ---
 
 ## 0. 一句话结论
 
-排班服务**留在 workbench 侧（TS）**，mini 只经**协议 + 适配层**访问：不做 Python 重写、不动 mini 内核、不引入插件容器。运行假设是**单 agent、序列有序、last-write-wins**；提案/审计线不启用；`undo`/`redo` 由 core 新增并作为**服务端权威**；`refTaskId` 现在加可选字段（通路先铺，写入方等 mini 任务账本）。落地前置是**立 ADR**（双运行时 + 副本同步策略）。
+排班服务**留在 workbench 侧（TS）**，mini 只经**协议 + 适配层**访问：不做 Python 重写、不动 mini 内核、不引入插件容器。运行假设是**单 agent、序列有序、last-write-wins**（**带 `expectedVersion` 的写例外：服务端做 CAS 判定，见 §2**）；提案/审计线不启用；`undo`/`redo` 由 core 新增并作为**服务端权威**；`refTaskId` 现在加可选字段（通路先铺，写入方等 mini 任务账本）。落地前置是**立 ADR**（双运行时 + 副本同步策略）。
 
 ## 1. 形态与边界
 
@@ -29,9 +30,9 @@
 | --- | --- | --- | --- |
 | `GET /schedule/state` | `{workspace,today,rangeStart,rangeEnd,projects,items,stages,activeTimer}` | 有（`web/app/api/state/route.ts`） | 透传 + 补 epoch/revision 头 |
 | `GET /schedule/items/{id}` | `{item}` | **无**（`items/[id]/route.ts` 只有 PUT/DELETE） | 从 `state` 筛出该 item；不存在回 404 `SCHEDULE_ITEM_NOT_FOUND` |
-| `POST /schedule/items` | 整条创建；允许显式 `id`（为 undo 恢复） | 有 | 透传；`expectedVersion` 不适用 |
-| `PUT /schedule/items/{id}` | 部分更新（沿用 core 合并语义）；响应 `{item}` | 有 | 收到 `expectedVersion` **即忽略**（LWW），仍回 200 |
-| `DELETE /schedule/items/{id}` | 204 | 有 | 透传 |
+| `POST /schedule/items` | 整条创建；允许显式 `id`（为 undo 恢复） | 有 | 透传；`expectedVersion` 不适用——**带了就回 400 `SCHEDULE_INVALID_INPUT`（`field="expectedVersion"`）且零写入**，不静默忽略 |
+| `PUT /schedule/items/{id}` | 部分更新（沿用 core 合并语义）；响应 `{item}` | 有 | 带 `expectedVersion` 时按 **CAS** 判定：与目标 item 当前 `version` 相等才落盘，不等回 **409 `SCHEDULE_VERSION_CONFLICT`**（`details={expectedVersion,actualVersion}`、`field="expectedVersion"`、`retryable=false`），**不落盘、不写 audit、不推进 revision、不发 SSE `changed`**；**省略 `expectedVersion` 时保持 LWW**（仍回 200） |
+| `DELETE /schedule/items/{id}` | 204 | 有 | 透传；**可选查询参数 `expectedVersion`**（正整数）：与目标 item 当前 `version` 不等回 **409 `SCHEDULE_VERSION_CONFLICT`**（同上形状、零写入、item 仍在）；省略即 LWW |
 | `projects`、`stages` CRUD | 沿用 core 语义（slug 回退、级联、幂等） | 有 | 透传 |
 | `PATCH /schedule/workspace` | `dailyCapacityMinutes` / `weekStart` / 团队维度（多字段见 §2.1 应用顺序） | 有 | 透传；**不开放** `aiWritePolicy` 改写：带 `aiWritePolicy` 的请求**忽略**该字段（不写入）；**仅带 `aiWritePolicy`**（剥离后无有效字段）回 **400 `SCHEDULE_INVALID_INPUT` 且零写入**（详见 §9.1）；**未传 `memberName` 且开启团队维度时补默认 `"Member"`**（不追随冻结源 `strings.settings.teamMemberDefaultName` 的「我」，有意为之，见 §9.2） |
 | `POST /schedule/timer/{start,pause,resume,stop}` | start 带 `{itemId,mode}`；stop 回传回写后的 item | 有 | 透传 |
@@ -45,7 +46,7 @@
 ### 2.1 错误信封、epoch/revision 与事件
 
 - **错误信封**：所有错误同时带旧 `{"error": "..."}` 与 `errorDetail{code,detail,retryable,field,details,epoch,revision}`（measured：宿主现状只有 `{"error":{code,detail}}`，`host.py:319-321`）。
-- **epoch/revision**：适配层自维护。每个响应带 `X-Schedule-Epoch` / `X-Schedule-Revision`；**已提交的写恰好 +1**，校验失败 / 409 / 无写入不推进。**多字段 PATCH 按「每次 core 写各 +1」计**（2027-01-01 复核口径，现状实测一致）：`PATCH /schedule/workspace` 的每个有效字段各自落到一次 core 写、各推进一次 revision 并发一条 `schedule/changed`（两个合法字段 → revision +2，请求响应头为最终值）；「一次写恰好 +1」在这里读作「一次 core 写 +1」，不是「一次 HTTP 请求 +1」。多字段**应用顺序**与**部分失败**见 §9.1。
+- **epoch/revision**：适配层自维护。每个响应带 `X-Schedule-Epoch` / `X-Schedule-Revision`；**已提交的写恰好 +1**，校验失败 / 409 / 无写入不推进（**CAS 冲突 409 `SCHEDULE_VERSION_CONFLICT` 属「409 / 无写入」这一类：revision 不前进、不发 `schedule/changed`**）。**多字段 PATCH 按「每次 core 写各 +1」计**（2027-01-01 复核口径，现状实测一致）：`PATCH /schedule/workspace` 的每个有效字段各自落到一次 core 写、各推进一次 revision 并发一条 `schedule/changed`（两个合法字段 → revision +2，请求响应头为最终值）；「一次写恰好 +1」在这里读作「一次 core 写 +1」，不是「一次 HTTP 请求 +1」。多字段**应用顺序**与**部分失败**见 §9.1。
 - **SSE**：单写者假设下，所有写都经适配层，事件由适配层发出（`changed` 带 `entity/action/id/item/project/stage/workspace/activeTimer/requiresResync`）。壳侧消费端已就绪（measured：`stores/schedule.ts:101-117` 处理 epoch 变化、revision 回退、跳号与 `requiresResync`）。`Last-Event-ID` 重放缓冲（A-4 已裁 2026-12-30）：单写者下缓冲最近 N 条，跳号即 `requiresResync`；N 由实现 change 定有限小值。
 
 ## 3. 缺口分类
@@ -55,7 +56,7 @@
 | `GET /items/{id}` | 纯翻译 | 冻结源无该路由（measured） |
 | 错误信封 `errorDetail` + epoch/revision 头 | 纯翻译 | 适配层包装 |
 | SSE `/events` | 适配层发（单写者可靠） | 冻结源无 events 路由（measured） |
-| `expectedVersion` 409 / CAS | **未来迭代** | core 全文无 CAS（measured）；现在按 LWW 忽略 |
+| `expectedVersion` 409 / CAS | **本 change 实现**（`schedule-adapter-cas`，2027-01-02 人审 D-1…D-7） | 落点＝**core 副本补丁 P8**（比较与写落在 core 的 per-root 串行队列内，原子）；判据＝与目标 item 当前 `version` 严格相等才落盘，不等回 409 `SCHEDULE_VERSION_CONFLICT`、零写入；省略即 LWW |
 | `refTaskId` | **TS 加法补丁** | `itemBaseSchema` 是 `z.object` 且无 `.strict()`（`domain/item.ts:106`）→ 未知字段被**静默丢弃**，必须改 schema |
 | proposals / approve / reject / `actor=ai` / AI delete 409 | **不启用** | core 的 human 分支直接写、不建提案、不写 audit（`schedule-service.ts:142-145`）；reject 本来也不存在 |
 | `undo` / `redo` | **TS 新增（服务端权威）** | core 无 undo/redo 函数；16 个路由无 undo 端点；web 客户端只有快照栈且无 redo（measured） |
@@ -81,7 +82,7 @@
 
 ## 6. 三条必须写进契约的边界
 
-1. **人类并发编辑 = LWW**：后写覆盖，agent 不做冲突检测（CAS 归未来迭代）。若人类同时在 workbench UI 编辑，agent 的写会覆盖。**确认卡路径（2026-12-31 16:53／16:55 用户已裁，ADR-0083 §9.1 第 7 项）**：确认卡路径**不做 mini 侧执行前预检**（原 G3「执行前重读比对前像」取消，计划内部不冲突就直接写）；写入冲突以 **workbench 返回码**为权威判定（如「已有计划无法覆盖」这类冲突码）；冲突后 agent 在**同一 intent 内**（同一目标条目 + 同一操作类型，仅时间／时长可调；落 inbox 参数、目标条目、操作类型均不可调）调整并重试覆盖，**不回落逐条审批门、不整批中止**；**调整后的实际写入结果必须回卡可见**（结果态行内显示实际写入值与「已按冲突调整」标记）并留痕；越界（换目标／换操作类型／改落 inbox 参数／无冲突码的自主改参数）必须**重新勾选**（新计划行／新 `plan_id`）；调整重试有上限（上限由实现 change 定）。
+1. **人类并发编辑 = LWW（部分生效）**：客户端**省略** `expectedVersion` 时仍是后写覆盖（LWW）；客户端**声明** `expectedVersion` 时由服务端做 CAS 判定——版本不符即 409 `SCHEDULE_VERSION_CONFLICT`、零写入、不推进 revision（**只覆盖「经适配进程、带声明」的写**；绕过适配进程直写同一数据根的写入者不在本契约承诺内）。**冲突码集合与 ADR-0083 §3.4 对齐**：`SCHEDULE_VERSION_CONFLICT` 属确认卡路径的冲突码，agent 在同一 intent 内调整并重试覆盖。**确认卡路径（2026-12-31 16:53／16:55 用户已裁，ADR-0083 §9.1 第 7 项）**：确认卡路径**不做 mini 侧执行前预检**（原 G3「执行前重读比对前像」取消，计划内部不冲突就直接写）；写入冲突以 **workbench 返回码**为权威判定（如「已有计划无法覆盖」这类冲突码）；冲突后 agent 在**同一 intent 内**（同一目标条目 + 同一操作类型，仅时间／时长可调；落 inbox 参数、目标条目、操作类型均不可调）调整并重试覆盖，**不回落逐条审批门、不整批中止**；**调整后的实际写入结果必须回卡可见**（结果态行内显示实际写入值与「已按冲突调整」标记）并留痕；越界（换目标／换操作类型／改落 inbox 参数／无冲突码的自主改参数）必须**重新勾选**（新计划行／新 `plan_id`）；调整重试有上限（上限由实现 change 定）。
 2. **撤销 / 重做语义自定**：服务端权威；失败不回滚；redo 栈；级联逆写顺序。
 3. **级联非原子**：单次写是文件级原子（`storage/json-files.ts:21-23` 临时文件 + rename），但删阶段先逐个清 items 的 `stageId` 再删 stage、删项目级联删 items——跨文件不原子，进程中途退出会留中间态，修复方式是 undo 或重放。
 
@@ -105,7 +106,7 @@
 - **收窄（2026-12-31 16:48 用户改口径；对 2026-12-30 20:46 A-7 裁决的部分推翻；ADR-0083 §9.1 第 2 项）**：四类信息要求**保留给非确认卡路径的逐条 mini 审批门**（审批条内容仍须齐备）；**确认卡路径（`mode:'plan'`）豁免展示**——卡片不展示 A-7 四类信息（状态／schema／上下文／改动理由），「不补 A-7 展开区」不再是阻塞。确认卡路径「审批门成立」的前提收窄为：人**逐行可见待审条目本身**（时间／项目／操作／冲突）+ ADR-0083 §3.3 的 G0–G2、G4–G5 其余各条（G3 已于 16:53 取消）。**用户 2026-12-31 18:3x 已裁（O-6）**：A-7 **不整体去掉**——四类信息保留给非确认卡路径的逐条审批门，确认卡路径豁免展示（本节即时按此执行）；ADR-0083 已人审（2027-01-01），其 §10 O-6 行已按 2026-12-31 18:3x 裁决标为已裁（不整体去掉）；若今后要改判为整体去掉，须走改判流程并一并收口本节与 ADR-0082 §2 第 2 条 A-7 子条。
 - **保留审批门**：§1 硬规则不变——写操作一律 `mutates=True` 走 mini 既有审批门（经确认卡批准的 item 写，审批门消费确认卡结论、不再逐条弹审批，其余写操作不变，见 §1）；本节只定「审批内容应含什么」，不取消审批。
 - **契约条款（SHALL，适用于非确认卡路径）**：任何 `schedule_*` 写工具（`schedule_create_item` / `schedule_update_item` / `schedule_delete_item`）进入 mini 审批门时，审批内容 SHALL 至少含：
-  1. **状态**：目标 item 当前字段值与 `version`；是否已被他人改动（或标注读取时间与新鲜度；注意 P5 下适配层忽略 `expectedVersion`，不能假定 CAS）；创建时列出目标项目与初始字段。
+  1. **状态**：目标 item 当前字段值与 `version`；是否已被他人改动（或标注读取时间与新鲜度；**带 `expectedVersion` 时服务端做 CAS 判定，冲突回 409 `SCHEDULE_VERSION_CONFLICT`——不带该参数则仍是 LWW，不能假定有保护**）；创建时列出目标项目与初始字段。
   2. **schema**：本次写入涉及字段名、类型、必填/约束（如 `plainDate` 为 date、`estimatedMinutes` 为 `ge=0` 整数、`refTaskId` 匹配 id 正则）；是否可能因 core `itemBaseSchema` 为 `z.object` 非 strict 而静默丢弃未知字段；该写是否级联影响 stage/project（删 stage 会清 items 的 `stageId`、删 project 会级联删 items）。
   3. **上下文**：日期范围（`plainDate` / `endsDate` 或 state 的 `rangeStart` / `rangeEnd`）、所属项目/阶段、`refTaskId` 关联任务及其摘要（若关联）。
   4. **改动理由**：agent 对本次改动的理由（为何做此改动）。
