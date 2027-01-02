@@ -1,7 +1,7 @@
 # schedule-adapter-cas：design（提纲 + 分叉选项）
 
 > **提纲，不是终稿**：分叉处只给推荐与理由，等人审后再展开（§8 D-1…D-7）。基线 `origin/main@6917a46f`；分支 `change/schedule-adapter-cas`。
-> 本轮只出提案与设计选项，**不写实现代码**。
+> **状态更新（2027-01-02）**：D-1…D-7 已由用户裁定**全按推荐**（12:24），本 design 的推荐项即落地口径；实现已进 apply 期（tasks §1–§4），**§5 收尾四项留给下一条任务**。分支已 rebase 到 `origin/main@b19e0e25`。
 
 ## 1. 目标与非目标
 

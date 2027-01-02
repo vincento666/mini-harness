@@ -1,7 +1,7 @@
 # schedule-adapter-cas：proposal
 
-> 基线 `origin/main@6917a46f`；分支 `change/schedule-adapter-cas`（工作树 `.worktrees/feat-cas-20270102`；**未 push、未开 PR、未合 main**）。本轮**只出提案与设计选项，不写实现代码**。依据 11 契约（`docs/agent-team/11-schedule-adapter-contract-2026-12-30.md`）、08 契约（`docs/agent-team/08-schedule-fusion-contract.md`）、ADR-0082（`docs/adr/0082-schedule-adapter-node-process-with-vendored-core.md`）与 F8 现场记录（`docs/verification/schedule-integrations-config-real-endpoint.md:335`，在分支 `change/schedule-integrations-config-impl`）。
-> 分叉处只给推荐与理由，等人审后再展开（design §8 D-1…D-7）。
+> 基线 `origin/main@b19e0e25`（已 rebase；#295／#296／#297 已合入）；分支 `change/schedule-adapter-cas`（工作树 `.worktrees/feat-cas-20270102`；**未 push、未开 PR、未合 main**）。**本轮已进 apply 期**（2027-01-02 12:24 用户裁 D-1…D-7 全按推荐）：tasks §1–§4 已实现，**§5 收尾四项留给下一条任务**。依据 11 契约（`docs/agent-team/11-schedule-adapter-contract-2026-12-30.md`）、08 契约（`docs/agent-team/08-schedule-fusion-contract.md`）、ADR-0082（`docs/adr/0082-schedule-adapter-node-process-with-vendored-core.md`）与 F8 现场记录（`docs/verification/schedule-integrations-config-real-endpoint.md:335`，在分支 `change/schedule-integrations-config-impl`）。
+> 分叉处的 D-1…D-7 已按推荐裁定并落地，**理由与取舍见 design §8**。
 
 ## 术语
 
