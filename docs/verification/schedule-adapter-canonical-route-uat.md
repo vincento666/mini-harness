@@ -53,6 +53,16 @@ sidecar 依赖需已安装（`cd sidecar/schedule-adapter && pnpm install --froz
 
 **总结判决：PASS WITH FINDINGS** —— 四条行为判据（A1–A4）全部实测通过；findings 只有一条：基线既有的 `provider -> attachments` 依赖方向红项（不属本 change 写域，归 `change/provider-import-boundary` 那条线）。
 
+## 补充证据（实现者补跑，2027-01-02）
+
+| 项 | 命令 | 真实输出 |
+| --- | --- | --- |
+| 全量 pytest（基线对照） | `git archive origin/main` 解到 `/tmp/base_main` 后跑全量（默认 basetemp） | `1 failed, 2209 passed, 13 skipped in 584.95s`；失败仅 `tests/test_cli_web.py::test_unreachable_upstream_is_502_envelope`——**基线同样失败**，与本 change 无关 |
+| 本分支全量 pytest（默认 basetemp） | 仓库根 `pytest -q` 全量 | `2 failed, 2209 passed, 13 skipped in 571.12s`；除上面那条外多一条 `tests/test_cli_host_approval_timeout.py::test_a_bounded_timeout_falls_back_to_unavailable`——该用例单跑 3 次（本分支与基线各 3 次）均 `9 passed`，属超时敏感的全量并发下的偶发，非本 change 引入（本 change 未碰 host/approval 路径） |
+| 全量 pytest（带 `--basetemp=.tmp/gates-*`） | 仓库根 `pytest -q --basetemp=.tmp/gates-z -p no:cacheprovider` 全量 | 本分支 `34 failed, 2177 passed, 13 skipped`；**基线同参数同结果**（`tests/test_skills.py` 24 failed + 其余 10 条）——basetemp 落在仓库内会让 skills 发现自举污染，属既有现象，与本 change 无关；单跑 `tests/test_skills.py`（不带 basetemp）在本分支与基线均 `53 passed` |
+| 覆盖率 | `coverage erase` → `coverage run -m pytest -q --basetemp=.tmp/gates-* -p no:cacheprovider` → `scripts/coverage-report.sh` | `TOTAL 12413 622 94.99%`（地板 94，precision=2）——**通过** |
+| openspec 全量 | `uv run openspec validate --all --strict` | 本分支 `57 passed, 2 failed (59 items)`；基线 `56 passed, 2 failed (58 items)`——同样两个既有 change（`agent-team-dsh-parity`、`main-gate-fix`）失败，本 change 新增项通过 |
+
 ## Learning Gate
 
 - 可执行：无新增（本轮的判据已在本 change 内落地为 vitest 用例与 pytest 用例，落到 `sidecar/schedule-adapter/scripts/gate.sh` 与 `scripts/check-change.sh` 的既有链路）。
