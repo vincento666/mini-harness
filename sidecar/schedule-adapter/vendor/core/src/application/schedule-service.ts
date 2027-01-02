@@ -118,10 +118,37 @@ function assertAssigneeExists(workspace: Workspace, assigneeId: string | undefin
   }).parse({ assigneeId });
 }
 
+/**
+ * P8（CAS）：比较与写在同一 per-root 串行队列内完成——调用方把 `expectedVersion`
+ * 传进来，core 在队列里读目标 item 的当前 `version` 再决定写不写。
+ * 不匹配抛 `SCHEDULE_VERSION_CONFLICT`，写不落盘、audit 不增、journal 不动。
+ */
+function assertExpectedVersion(
+  id: string,
+  actualVersion: number,
+  expectedVersion: number | undefined,
+): void {
+  if (expectedVersion === undefined) {
+    return;
+  }
+  if (actualVersion !== expectedVersion) {
+    throw new ScheduleError(
+      "SCHEDULE_VERSION_CONFLICT",
+      `version conflict for ${id}: expected ${expectedVersion}, found ${actualVersion}`,
+      undefined,
+      {
+        field: "expectedVersion",
+        details: { expectedVersion, actualVersion },
+      },
+    );
+  }
+}
+
 export async function putItem(
   root: string,
   actor: "human" | "ai",
   input: unknown,
+  expectedVersion?: number,
 ): Promise<
   | { status: "pending"; proposalId: string; operationId: string; record: ScheduleItem }
   | { status: "applied"; record: ScheduleItem }
@@ -139,6 +166,10 @@ export async function putItem(
   const previous = existingDocument
     ? itemSchema.parse(existingDocument)
     : undefined;
+  // P8: compare-then-write happens HERE, inside the op the per-root queue
+  // serializes — a concurrent write with the same expectedVersion cannot slip
+  // between the comparison and the write.
+  assertExpectedVersion(parsedInput.id, previous?.version ?? 0, expectedVersion);
   const record = createItem(parsedInput, previous);
 
   if (actor === "human") {
@@ -311,8 +342,20 @@ export async function getItem(root: string, id: string): Promise<ScheduleItem | 
   return document ? itemSchema.parse(document) : null;
 }
 
-export async function deleteItem(root: string, id: string): Promise<boolean> {
+export async function deleteItem(
+  root: string,
+  id: string,
+  expectedVersion?: number,
+): Promise<boolean> {
   if (!rawIdPattern.test(id)) return false;
+  // P8: the comparison reads the item file inside the queued op, so a delete
+  // carrying a stale expectedVersion is rejected before anything is unlinked.
+  if (expectedVersion !== undefined) {
+    const document = await readJsonIfExists(join(root, "items", `${id}.json`));
+    if (document) {
+      assertExpectedVersion(id, itemSchema.parse(document).version, expectedVersion);
+    }
+  }
   try {
     await unlink(join(root, "items", `${id}.json`));
     return true;
@@ -929,15 +972,26 @@ function stageIds(change: z.infer<typeof changeSchema>): string[] {
   );
 }
 
+/** P8：错误可带 `field` / `details`，供适配层组装 11 契约 §2.1 的双形状错误信封。 */
+export interface ScheduleErrorMeta {
+  field?: string;
+  details?: Record<string, unknown>;
+}
+
 export class ScheduleError extends Error {
-  constructor(readonly code: string, message: string, options?: ErrorOptions) {
+  constructor(
+    readonly code: string,
+    message: string,
+    options?: ErrorOptions,
+    readonly meta?: ScheduleErrorMeta,
+  ) {
     super(message, options);
   }
 }
 
 const WRITES: Record<string, (root: string, args: any[]) => Promise<unknown>> = {
-  put_item: (root, [input]) => putItem(root, "human", input),
-  delete_item: (root, [id]) => deleteItem(root, id),
+  put_item: (root, [input, expectedVersion]) => putItem(root, "human", input, expectedVersion),
+  delete_item: (root, [id, expectedVersion]) => deleteItem(root, id, expectedVersion),
   put_project: (root, [input]) => putProject(root, input),
   delete_project: (root, [id]) => deleteProject(root, id),
   add_stage: (root, [input]) => addStage(root, input),

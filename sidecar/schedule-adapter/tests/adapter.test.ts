@@ -219,7 +219,7 @@ it("契约面外端点 404", async () => {
   }
 });
 
-it("items 写面：POST/PUT/DELETE 推进 revision；LWW 忽略 expectedVersion；actor 头不改变语义", async () => {
+it("items 写面：POST/PUT/DELETE 推进 revision；不带 expectedVersion 时保持 LWW；actor 头不改变语义", async () => {
   const { url, root, close } = await serve();
   try {
     const created = await fetch(`${url}/schedule/items`, {
@@ -235,7 +235,7 @@ it("items 写面：POST/PUT/DELETE 推进 revision；LWW 忽略 expectedVersion�
     const updated = await fetch(`${url}/schedule/items/${item.id}`, {
       method: "PUT",
       headers: json,
-      body: JSON.stringify({ title: "N2", expectedVersion: 999 }),
+      body: JSON.stringify({ title: "N2" }),
     });
     expect(updated.status).toBe(200);
     expect(updated.headers.get("x-schedule-revision")).toBe("2");
@@ -488,6 +488,195 @@ it("undo 中途失败回 409 SCHEDULE_UNDO_FAILED 且 retryable=false", async ()
     });
   } finally {
     await chmod(join(root, "items"), 0o755);
+    await close();
+  }
+});
+
+async function auditFiles(root: string): Promise<string[]> {
+  try {
+    const months = await readdir(join(root, "audit"));
+    const lists = await Promise.all(
+      months.map((month) => readdir(join(root, "audit", month)).then((files) => files.map((name) => `${month}/${name}`))),
+    );
+    return lists.flat().sort();
+  } catch {
+    return [];
+  }
+}
+
+async function sseReplay(url: string, lastEventId: string): Promise<string> {
+  const reader = (await fetch(`${url}/schedule/events`, { headers: { "last-event-id": lastEventId } })).body!.getReader();
+  const chunk = await reader.read();
+  await reader.cancel();
+  return new TextDecoder().decode(chunk.value);
+}
+
+it("A1 CAS：过期 expectedVersion 的 PUT 回 409 SCHEDULE_VERSION_CONFLICT，零写入（字节不变、audit 不增、revision 不前进、不发 changed）", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const itemPath = join(root, "items", "i1.json");
+    const bytesBefore = await readFile(itemPath);
+    const auditBefore = await auditFiles(root);
+    const epoch = (await fetch(`${url}/schedule/state`)).headers.get("x-schedule-epoch") as string;
+    const response = await fetch(`${url}/schedule/items/i1`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ title: "stale", expectedVersion: 999 }),
+    });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("x-schedule-revision")).toBe("0");
+    expect(await response.json()).toMatchObject({
+      error: "version conflict for i1: expected 999, found 1",
+      errorDetail: {
+        code: "SCHEDULE_VERSION_CONFLICT",
+        detail: "version conflict for i1: expected 999, found 1",
+        retryable: false,
+        field: "expectedVersion",
+        details: { expectedVersion: 999, actualVersion: 1 },
+        epoch: expect.any(String),
+        revision: 0,
+      },
+    });
+    expect(await readFile(itemPath)).toEqual(bytesBefore);
+    expect(await auditFiles(root)).toEqual(auditBefore);
+    expect(await sseReplay(url, `${epoch}:0`)).not.toContain("schedule/changed");
+  } finally {
+    await close();
+  }
+});
+
+it("A2 CAS：过期 expectedVersion 的 DELETE 回 409，条目仍在、字节不变", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const itemPath = join(root, "items", "i1.json");
+    const bytesBefore = await readFile(itemPath);
+    const response = await fetch(`${url}/schedule/items/i1?expectedVersion=999`, { method: "DELETE" });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("x-schedule-revision")).toBe("0");
+    expect(await response.json()).toMatchObject({
+      errorDetail: {
+        code: "SCHEDULE_VERSION_CONFLICT",
+        field: "expectedVersion",
+        details: { expectedVersion: 999, actualVersion: 1 },
+      },
+    });
+    expect(await readFile(itemPath)).toEqual(bytesBefore);
+    expect((await fetch(`${url}/schedule/items/i1`)).status).toBe(200);
+  } finally {
+    await close();
+  }
+});
+
+it("A3 CAS：版本相符的 PUT / DELETE 成功，写后 version +1", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const updated = await fetch(`${url}/schedule/items/i1`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ title: "next", expectedVersion: 1 }),
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get("x-schedule-revision")).toBe("1");
+    expect(((await updated.json()) as { item: { version: number } }).item.version).toBe(2);
+    const deleted = await fetch(`${url}/schedule/items/i1?expectedVersion=2`, { method: "DELETE" });
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get("x-schedule-revision")).toBe("2");
+    expect((await fetch(`${url}/schedule/items/i1`)).status).toBe(404);
+    expect(await readdir(join(root, "items"))).not.toContain("i1.json");
+  } finally {
+    await close();
+  }
+});
+
+it("A4 CAS：省略 expectedVersion 与基线逐点等价（仍 LWW、仍 200/204）", async () => {
+  const { url, close } = await serve();
+  try {
+    const updated = await fetch(`${url}/schedule/items/i1`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ title: "lww" }),
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get("x-schedule-revision")).toBe("1");
+    expect(((await updated.json()) as { item: { title: string; version: number } }).item).toMatchObject({
+      title: "lww",
+      version: 2,
+    });
+    const deleted = await fetch(`${url}/schedule/items/i1`, { method: "DELETE" });
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get("x-schedule-revision")).toBe("2");
+  } finally {
+    await close();
+  }
+});
+
+it("A5 CAS：非法 expectedVersion（0／负数／非整数／非数字串）回 400 SCHEDULE_INVALID_INPUT 且零写入", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const itemPath = join(root, "items", "i1.json");
+    const bytesBefore = await readFile(itemPath);
+    for (const value of [0, -1, 1.5, "abc"]) {
+      const response = await fetch(`${url}/schedule/items/i1`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ title: "bad", expectedVersion: value }),
+      });
+      expect(response.status).toBe(400);
+      expect(response.headers.get("x-schedule-revision")).toBe("0");
+      expect(await response.json()).toMatchObject({
+        errorDetail: { code: "SCHEDULE_INVALID_INPUT", field: "expectedVersion" },
+      });
+      const del = await fetch(`${url}/schedule/items/i1?expectedVersion=${value}`, { method: "DELETE" });
+      expect(del.status).toBe(400);
+      expect(await del.json()).toMatchObject({
+        errorDetail: { code: "SCHEDULE_INVALID_INPUT", field: "expectedVersion" },
+      });
+    }
+    expect(await readFile(itemPath)).toEqual(bytesBefore);
+  } finally {
+    await close();
+  }
+});
+
+it("D-5：创建态带 expectedVersion 回 400 SCHEDULE_INVALID_INPUT，零写入", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const response = await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ projectId: "p1", title: "N", kind: "task", expectedVersion: 1 }),
+    });
+    expect(response.status).toBe(400);
+    expect(response.headers.get("x-schedule-revision")).toBe("0");
+    expect(await response.json()).toMatchObject({
+      errorDetail: { code: "SCHEDULE_INVALID_INPUT", field: "expectedVersion" },
+    });
+    expect(await readdir(join(root, "items"))).toEqual(["i1.json"]);
+  } finally {
+    await close();
+  }
+});
+
+it("CAS：并发两个带同一 expectedVersion 的写，恰好一成一拒（版本只 +1）", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const responses = await Promise.all([
+      fetch(`${url}/schedule/items/i1`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ title: "A", expectedVersion: 1 }),
+      }),
+      fetch(`${url}/schedule/items/i1`, {
+        method: "PUT",
+        headers: json,
+        body: JSON.stringify({ title: "B", expectedVersion: 1 }),
+      }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    const item = ((await (await fetch(`${url}/schedule/items/i1`)).json()) as { item: { version: number } }).item;
+    expect(item.version).toBe(2);
+    expect((await readFile(join(root, "items", "i1.json"))).toString()).toContain('"version": 2');
+  } finally {
     await close();
   }
 });

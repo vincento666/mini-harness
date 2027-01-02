@@ -23,6 +23,7 @@ const CODES: Record<string, number> = {
   SCHEDULE_ITEM_NOT_FOUND: 404,
   SCHEDULE_NOT_FOUND: 404,
   SCHEDULE_CONFLICT: 409,
+  SCHEDULE_VERSION_CONFLICT: 409,
   SCHEDULE_NOTHING_TO_UNDO: 409,
   SCHEDULE_NOTHING_TO_REDO: 409,
   SCHEDULE_UNDO_FAILED: 409,
@@ -157,10 +158,42 @@ export function createAdapter(root: string) {
               ? "SCHEDULE_CONFLICT"
               : "SCHEDULE_INTERNAL";
     const status = CODES[code] ?? 500;
+    // CAS 冲突（core 副本 P8）与非法 expectedVersion 都带 field/details：
+    // 11 契约 §2.1 的 errorDetail 形状要求这两项对客户端可见。
+    const meta = error instanceof ScheduleError ? error.meta : undefined;
     send(res, status, {
       error: detail,
-      errorDetail: { code, detail, retryable: status >= 500, field: null, details: null, epoch, revision },
+      errorDetail: {
+        code,
+        detail,
+        retryable: status >= 500,
+        field: meta?.field ?? null,
+        details: meta?.details ?? null,
+        epoch,
+        revision,
+      },
     });
+  }
+
+  /**
+   * `expectedVersion` 的入参校验（11 契约 §2 / 08 契约 §3）：
+   * 省略＝放弃乐观并发保护（保持 LWW）；给了就必须是非负正整数，
+   * 非法值回 400 `SCHEDULE_INVALID_INPUT` 且零写入。
+   */
+  function parseExpectedVersion(raw: unknown): number | undefined {
+    if (raw === undefined || raw === null) {
+      return undefined;
+    }
+    const value = typeof raw === "string" ? Number(raw) : raw;
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+      throw new ScheduleError(
+        "SCHEDULE_INVALID_INPUT",
+        "expectedVersion must be a positive integer",
+        undefined,
+        { field: "expectedVersion" },
+      );
+    }
+    return value;
   }
 
   async function readBody(req: IncomingMessage): Promise<any> {
@@ -195,7 +228,7 @@ export function createAdapter(root: string) {
     };
   }
 
-  const routes: Record<string, (id: string | undefined, payload: any) => Promise<Reply>> = {
+  const routes: Record<string, (id: string | undefined, payload: any, query: URLSearchParams) => Promise<Reply>> = {
     "GET /state": async () => ({ status: 200, body: await state() }),
     // 11 契约 §2「GET /schedule/items/{id}」：冻结源 workbench 无此路由（Next 只导出
     // PUT/DELETE，对 GET 回 405），适配层用 core 副本自读补齐；缺项回 404 结构化错误。
@@ -208,7 +241,16 @@ export function createAdapter(root: string) {
     },
     "GET /export": async () => ({ status: 200, body: await exportWorkspace(root) }),
     "POST /items": async (_id, payload) => {
-      const { expectedVersion: _ignored, inbox, ...rest } = payload;
+      // 创建态不适用 expectedVersion：带了即 400，不静默忽略（否则调用方会误以为有保护）。
+      if (payload.expectedVersion !== undefined && payload.expectedVersion !== null) {
+        throw new ScheduleError(
+          "SCHEDULE_INVALID_INPUT",
+          "expectedVersion is not applicable to item creation",
+          undefined,
+          { field: "expectedVersion" },
+        );
+      }
+      const { inbox, ...rest } = payload;
       const input: Record<string, unknown> = { ...rest, id: rest.id ?? randomUUID() };
       if (inbox === true) {
         for (const key of DATE_FIELDS) {
@@ -227,7 +269,8 @@ export function createAdapter(root: string) {
       if (!existing) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
       }
-      const { expectedVersion: _ignored, inbox, ...patch } = payload;
+      const expectedVersion = parseExpectedVersion(payload.expectedVersion);
+      const { expectedVersion: _claimed, inbox, ...patch } = payload;
       const merged: Record<string, unknown> = { ...existing, ...patch };
       for (const [key, value] of Object.entries(patch)) {
         if (value === null) {
@@ -245,15 +288,17 @@ export function createAdapter(root: string) {
       }
       // 路径 id 永远胜出：冻结源 PUT 不读 body.id，body 带别的 id 不得新建条目。
       merged.id = id as string;
-      const { result, committed } = await commitWrite(root, "put_item", [merged]);
+      // 比较与写都在 core 副本的 per-root 串行队列内（补丁 P8）——适配层不做前置比较。
+      const { result, committed } = await commitWrite(root, "put_item", [merged, expectedVersion]);
       return {
         status: 200,
         body: { item: (result as { record: unknown }).record },
         changed: committed ? { entity: "item", action: "updated", id: id as string } : undefined,
       };
     },
-    "DELETE /items/:id": async (id) => {
-      const { result, committed } = await commitWrite(root, "delete_item", [id]);
+    "DELETE /items/:id": async (id, _payload, query) => {
+      const expectedVersion = parseExpectedVersion(query.get("expectedVersion") ?? undefined);
+      const { result, committed } = await commitWrite(root, "delete_item", [id, expectedVersion]);
       if (!result) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
       }
@@ -419,7 +464,10 @@ export function createAdapter(root: string) {
 
   return createServer((req, res) => {
     void (async () => {
-      const path = (req.url ?? "/").split("?")[0] ?? "/";
+      // 查询串必须解析：DELETE 的 `expectedVersion` 走查询参数（08 契约 §2）。
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const path = url.pathname;
+      const query = url.searchParams;
       const segments = path.split("/").filter(Boolean);
       // canonical 上游路径是 /api/*；旧的 /schedule/* 兼容入口同时保留，两条前缀落到同一张路由表。
       const prefix = segments[0];
@@ -436,7 +484,7 @@ export function createAdapter(root: string) {
       if (!route) {
         throw new ScheduleError("SCHEDULE_NOT_FOUND", `no route for ${key}`);
       }
-      const reply = await route(routes[key] ? undefined : tail.at(-1), await readBody(req));
+      const reply = await route(routes[key] ? undefined : tail.at(-1), await readBody(req), query);
       if (reply.changed) {
         advance(reply.changed.entity, reply.changed.action, reply.changed.id);
       }
