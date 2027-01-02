@@ -41,6 +41,44 @@ type Reply = {
   changed?: { entity: string; action: string; id: string } | undefined;
 };
 
+/**
+ * canonical 端点面（11 契约 §2，去前缀键）：`/api/*` 与 `/schedule/*` 两条前缀
+ * 剥前缀后都落这张表，端点集合 MUST NOT 随前缀变化。
+ * 漏一条端点不会立刻暴露——请求会落进「无路由」的 404／405（F2 那类症状），
+ * 所以路由表建好后必须逐条对账，缺一条即启动失败。
+ */
+export const CANONICAL_ENDPOINTS: readonly string[] = [
+  "GET /state",
+  "GET /items/:id",
+  "GET /export",
+  "POST /items",
+  "PUT /items/:id",
+  "DELETE /items/:id",
+  "POST /projects",
+  "PUT /projects/:id",
+  "DELETE /projects/:id",
+  "POST /stages",
+  "PUT /stages/:id",
+  "DELETE /stages/:id",
+  "PATCH /workspace",
+  "POST /timer/start",
+  "POST /timer/pause",
+  "POST /timer/resume",
+  "POST /timer/stop",
+  "POST /import",
+  "POST /undo",
+  "POST /redo",
+];
+
+/** SSE 端点：不进路由表，由入口按前缀直接接管（两条前缀都开）。 */
+export const CANONICAL_SSE_ENDPOINT = "GET /events";
+
+/** 返回路由表未覆盖的 canonical 端点；空数组＝端点面完整。 */
+export function missingCanonicalEndpoints(routeKeys: readonly string[]): string[] {
+  const present = new Set(routeKeys);
+  return CANONICAL_ENDPOINTS.filter((key) => !present.has(key));
+}
+
 export function createAdapter(root: string) {
   const epoch = randomUUID();
   let revision = 0;
@@ -159,6 +197,8 @@ export function createAdapter(root: string) {
 
   const routes: Record<string, (id: string | undefined, payload: any) => Promise<Reply>> = {
     "GET /state": async () => ({ status: 200, body: await state() }),
+    // 11 契约 §2「GET /schedule/items/{id}」：冻结源 workbench 无此路由（Next 只导出
+    // PUT/DELETE，对 GET 回 405），适配层用 core 副本自读补齐；缺项回 404 结构化错误。
     "GET /items/:id": async (id) => {
       const item = await getItem(root, id as string);
       if (!item) {
@@ -370,6 +410,13 @@ export function createAdapter(root: string) {
     },
   };
 
+  // 端点面自检：路由表漏一条 canonical 端点 → 启动即失败，而不是等线上请求落成
+  // 404／405（F2 的症状就是「某条端点不在表里」）。
+  const missing = missingCanonicalEndpoints(Object.keys(routes));
+  if (missing.length > 0) {
+    throw new Error(`适配进程路由表缺 canonical 端点：${missing.join(", ")}`);
+  }
+
   return createServer((req, res) => {
     void (async () => {
       const path = (req.url ?? "/").split("?")[0] ?? "/";
@@ -380,7 +427,7 @@ export function createAdapter(root: string) {
         throw new ScheduleError("SCHEDULE_NOT_FOUND", `no route for ${req.method} ${path}`);
       }
       const tail = segments.slice(1);
-      if (tail.length === 1 && tail[0] === "events") {
+      if (tail.length === 1 && `/${tail[0]}` === CANONICAL_SSE_ENDPOINT.slice("GET ".length)) {
         stream(req, res);
         return;
       }

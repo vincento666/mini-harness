@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
-import { createAdapter } from "../src/adapter.js";
+import { CANONICAL_ENDPOINTS, createAdapter, missingCanonicalEndpoints } from "../src/adapter.js";
 import {
   commitWrite,
   ensureWorkspaceDirectories,
@@ -123,6 +123,89 @@ it("canonical /api/* 与兼容 /schedule/* 命中同一实现：同响应体、�
   } finally {
     await close();
   }
+});
+
+it("canonical 单条目读：GET /api/items/{id} 读出条目；缺项回 404 SCHEDULE_ITEM_NOT_FOUND（非 405/500）", async () => {
+  const { url, close } = await serve();
+  try {
+    const found = await fetch(`${url}/api/items/i1`);
+    expect(found.status).toBe(200);
+    expect(found.headers.get("x-schedule-epoch")).toBeTruthy();
+    expect(found.headers.get("x-schedule-revision")).toBe("0");
+    const foundBody = await found.json();
+    expect(foundBody).toMatchObject({ item: { id: "i1", title: "I1", kind: "task" } });
+    // 兼容前缀同一条实现：逐字同体。
+    const viaSchedule = await fetch(`${url}/schedule/items/i1`);
+    expect(viaSchedule.status).toBe(200);
+    expect(await viaSchedule.json()).toEqual(foundBody);
+    // 缺项：结构化错误信封，不是 405（无路由）也不是 500。
+    for (const prefix of ["/api", "/schedule"]) {
+      const missing = await fetch(`${url}${prefix}/items/i-missing`);
+      expect(missing.status).toBe(404);
+      expect(missing.status).not.toBe(405);
+      expect(await missing.json()).toMatchObject({
+        error: "item not found",
+        errorDetail: { code: "SCHEDULE_ITEM_NOT_FOUND", detail: "item not found", retryable: false },
+      });
+    }
+  } finally {
+    await close();
+  }
+});
+
+it("canonical 端点面完整：11 契约 §2 的每条端点在两条前缀下都命中路由（不落 404「no route」/405）", async () => {
+  const { url, close } = await serve();
+  try {
+    // [方法, 路由表模式, 实请求路径]：模式列必须与 canonical 端点面逐条对齐。
+    const cases: [string, string, string][] = [
+      ["GET", "GET /state", "/state"],
+      ["GET", "GET /items/:id", "/items/i1"],
+      ["GET", "GET /export", "/export"],
+      ["POST", "POST /items", "/items"],
+      ["PUT", "PUT /items/:id", "/items/i1"],
+      ["DELETE", "DELETE /items/:id", "/items/i1"],
+      ["POST", "POST /projects", "/projects"],
+      ["PUT", "PUT /projects/:id", "/projects/p1"],
+      ["DELETE", "DELETE /projects/:id", "/projects/p1"],
+      ["POST", "POST /stages", "/stages"],
+      ["PUT", "PUT /stages/:id", "/stages/s1"],
+      ["DELETE", "DELETE /stages/:id", "/stages/s1"],
+      ["PATCH", "PATCH /workspace", "/workspace"],
+      ["POST", "POST /timer/start", "/timer/start"],
+      ["POST", "POST /timer/pause", "/timer/pause"],
+      ["POST", "POST /timer/resume", "/timer/resume"],
+      ["POST", "POST /timer/stop", "/timer/stop"],
+      ["POST", "POST /import", "/import"],
+      ["POST", "POST /undo", "/undo"],
+      ["POST", "POST /redo", "/redo"],
+    ];
+    expect(cases.map(([, pattern]) => pattern)).toEqual([...CANONICAL_ENDPOINTS]);
+    for (const [method, , path] of cases) {
+      for (const prefix of ["/api", "/schedule"]) {
+        const init: RequestInit = { method, headers: json };
+        if (method !== "GET" && method !== "DELETE") {
+          init.body = "{}";
+        }
+        const response = await fetch(`${url}${prefix}${path}`, init);
+        expect(response.status).not.toBe(405);
+        if (response.status === 404) {
+          // 404 只允许是「对象不存在」这一类业务语义，不允许是「路由没这条」。
+          const body = (await response.json()) as { errorDetail?: { detail?: string } };
+          expect(body.errorDetail?.detail ?? "").not.toContain("no route for");
+        }
+      }
+    }
+  } finally {
+    await close();
+  }
+});
+
+it("端点面自检：路由表漏一条 canonical 端点即被点出来（缺端点不等到线上 404/405）", () => {
+  expect(missingCanonicalEndpoints(CANONICAL_ENDPOINTS)).toEqual([]);
+  const missing = missingCanonicalEndpoints(["GET /state", "GET /export"]);
+  expect(missing).toContain("GET /items/:id");
+  expect(missing).toContain("POST /undo");
+  expect(missing).toHaveLength(CANONICAL_ENDPOINTS.length - 2);
 });
 
 it("契约面外端点 404", async () => {

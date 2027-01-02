@@ -20,7 +20,8 @@ PINNED = (
     "recorded stage's limit, and addStage keeps it"
 )
 # 通过数下限：冻结基线 92 条 + 本轮契约用例，减去钉住的 1 条；用例被删或被跳过会跌破。
-MIN_PASSED = 134
+# 2027-01-02（F2）：基线 135 → 本轮新增 3 条 canonical 端点面／单条目读用例，下限同步抬到 138。
+MIN_PASSED = 138
 data = json.load(open(sys.argv[1]))
 failed = [
     f"{suite['name'].rsplit('/', 1)[-1]}::{case['title']}"

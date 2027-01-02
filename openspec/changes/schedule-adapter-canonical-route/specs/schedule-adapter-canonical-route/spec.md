@@ -24,6 +24,25 @@
 - **WHEN** 请求 `/api/proposals`、`/schedule/proposals`、`/api/clear-workspace`、`/schedule/clear-workspace`
 - **THEN** 全部返回 404，且响应带错误信封
 
+### Requirement: canonical 端点面完整且缺端点即启动失败
+
+适配进程 SHALL 暴露 11 契约 §2 的 canonical 端点面（含 `GET /api/items/{id}`，去前缀键 `GET /items/:id`）。单条目读 SHALL 由适配进程用 core 副本自读（NOT 代理冻结源 workbench——该仓只读且没有单条目读端点）；id 不存在时 SHALL 返回 404 `SCHEDULE_ITEM_NOT_FOUND` 与结构化错误信封，MUST NOT 返回 405（无路由）或 500。适配进程 SHALL 在启动时把路由表与 canonical 端点面逐条对账，MUST NOT 在缺端点的情况下继续启动。
+
+#### Scenario: canonical 单条目读读出条目
+
+- **WHEN** 请求 `GET /api/items/{id}`（该 id 存在）
+- **THEN** 返回 200，响应体为 `{item: …}`，并带 `X-Schedule-Epoch` 与 `X-Schedule-Revision` 头；同一 id 经 `GET /schedule/items/{id}` 读取逐字同体
+
+#### Scenario: 单条目读缺项是结构化 404
+
+- **WHEN** 请求 `GET /api/items/{id}`（该 id 不存在）
+- **THEN** 返回 404 且错误信封为 `{error, errorDetail{code: "SCHEDULE_ITEM_NOT_FOUND", detail, retryable: false, …}}`；MUST NOT 是 405 或 500
+
+#### Scenario: 端点面缺一条即启动失败
+
+- **WHEN** 路由表缺少任一条 canonical 端点
+- **THEN** 适配进程启动即报错并指出缺哪几条，MUST NOT 起进程后让该端点在请求时落成 404／405
+
 ### Requirement: mini 侧日程工具不再有 includePending 入参
 
 `schedule_get_state` 的入参模型 SHALL NOT 含 `includePending`；该工具 MUST NOT 请求 `/api/proposals`，也 MUST NOT 回填 `pendingProposals`（`/api/proposals` 路由在 workbench 与适配进程上都不存在）。`schedule_get_state` 的工具契约描述 MUST NOT 再提到 `includePending`。

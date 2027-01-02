@@ -12,6 +12,7 @@
 2. mini 侧 `schedule_get_state` 不再有 `includePending` 入参，也不再请求 `/api/proposals`（seam ② 工具契约 / ⑥ CLI 黑盒）
 3. 旧 `/schedule/*` 路径不回归；契约面外端点（proposals 等）在两条前缀下都 404
 4. 工具侧的 canonical `/api/*` 请求路径、宿主转发目标、壳侧路径**一行未改**
+5. F2：canonical `GET /api/items/{id}` 读出条目；缺 id 是结构化 404（不是 405/500）；适配进程在缺端点时启动失败
 
 ## 判据（seam 映射）
 
@@ -21,6 +22,8 @@
 | 2 | `schedule_get_state` 入参模型 JSON Schema 无 `includePending`；以 `{"includePending": true}` 校验报非法；出站请求恰一条 `GET /api/state`；结果无 `pendingProposals` | 跑到 |
 | 3 | sidecar vitest 全量：135 passed / 1 failed，失败只许是钉住的那 1 条（`stage-wip-limit.test.ts::013.2`，副本范围外读盘，2026-12-31 人审裁）；`/api/proposals`、`/schedule/proposals` 均 404 | 跑到 |
 | 4 | `git diff origin/main -- src/mini_harness/cli/host.py src/mini_harness/cli/web.py shell/` 为空；`schedule_tools.py` 的请求路径仍为 `/api/*` | 读到 |
+| 5 | F2：`GET /api/items/{id}` 读出条目 200（双前缀逐字同体）；缺 id 回 404 `SCHEDULE_ITEM_NOT_FOUND` 且非 405/500 | 跑到（sidecar vitest + 真实进程读数 `docs/verification/schedule-adapter-canonical-route-real-endpoint.md`） |
+| 6 | F2：canonical 端点面逐条对账，缺一条即启动失败；两条前缀下 20 条端点都不落 404「no route for」／405 | 跑到（sidecar vitest：`canonical 端点面完整 …`、`端点面自检 …`） |
 
 ## 坏法清单（变异种子）
 
