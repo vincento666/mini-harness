@@ -33,8 +33,8 @@
 | U4 | 409 拒绝删除 | `DELETE /schedule/items/i1?expectedVersion=2` → `HTTP=409`，`X-Schedule-Revision: 3`（未前进）；体 `errorDetail.code=SCHEDULE_VERSION_CONFLICT`，`details={"expectedVersion":2,"actualVersion":4}`；`GET /schedule/items/i1` 仍 `HTTP=200`；`items/i1.json` 仍在 | PASS | item 未删、字节未动 |
 | U5 | 400 且零写入 | `expectedVersion=0` / `-1` / `1.5` 三次均 `HTTP=400`，`X-Schedule-Revision: 0`（未前进）；体 `{"error":"expectedVersion must be a positive integer","errorDetail":{"code":"SCHEDULE_INVALID_INPUT","retryable":false,"field":"expectedVersion","details":null}}`；读回 title 仍 `I1`、version=1；文件字节未变 | PASS | 三值分别单发请求，body 为合法 JSON（`-1`/`1.5` 也是合法 JSON 数字） |
 | U6 | 一成一拒 | 并发两个 `expectedVersion=4` 的 PUT：`A=200`（`{"item":{…,"title":"CONC-A","version":5}}`）、`B=409`（`details={"expectedVersion":4,"actualVersion":5}`）；读回 version=5（只 +1）；revision 3→4，仅一条 changed 帧 | PASS | 恰好一成一拒，非 misses |
-| U7 | 冲突结构化透传 | `outcome=TOOL_IO_FAILED`；`content`：`{"ok":false,"tool":"schedule_update_item","error":{"code":"SCHEDULE_VERSION_CONFLICT","detail":"version conflict for i1: expected 4, found 5","retryable":false,"field":"expectedVersion","details":{"expectedVersion":4,"actualVersion":5},"epoch":"a60f051d-…","revision":4}}` | PASS | 对真实适配进程（非 mock）执行；`details` 原样透传。**注意**：仅在含未提交修复的工作树成立，HEAD 态该模块 import 即语法错（见执行记录 L1） |
-| U8 | CAS 口径已落地 | 审批简报【状态】行：`目标 item i1 当前：id="i1"，title="CONC-A"，…，version=5；version=5；读取时间 …（epoch=a60f051d-…，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）`；【schema】行含 `expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定…）`；全文检索 `不能假定 CAS` / `忽略 expectedVersion` → 均 False | PASS | update 与 delete 两条写工具的简报都查过；旧口径短语已消失。**注意**：同 U7，HEAD 态不可用（执行记录 L1） |
+| U7 | 冲突结构化透传 | `outcome=TOOL_IO_FAILED`；`content`：`{"ok":false,"tool":"schedule_update_item","error":{"code":"SCHEDULE_VERSION_CONFLICT","detail":"version conflict for i1: expected 3, found 4","retryable":false,"field":"expectedVersion","details":{"expectedVersion":3,"actualVersion":4},"epoch":"7851c895-799e-4b91-bf3d-4109f0edb176","revision":3}}` | PASS | **本轮读数取自 HEAD `67531186` 的干净工作树**（独立子代理重跑，见执行记录 R4）；对真实适配进程（非 mock）执行；`details` 原样透传。冲突后 item version 仍为 4（未落盘）；对照带正确 `expectedVersion=4` 的写 → `outcome=OK`、`status=applied`、version 4→5 |
+| U8 | CAS 口径已落地 | 审批简报【状态】行：`目标 item i1 当前：id="i1"，title="MINI-GOOD"，…，version=5；version=5；读取时间 2027-01-02T10:56:06+00:00（epoch=7851c895-…，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）`；【schema】行含 `expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW）`；全文检索 `不能假定 CAS` / `忽略 expectedVersion` → 均 False | PASS | **本轮读数取自 HEAD `67531186` 的干净工作树**（独立子代理重跑，见执行记录 R4）；update 与 delete 两条写工具的简报都查过，四项核对项均为 True；旧口径短语已消失 |
 | U9 | 本地未被覆盖 | 临时 vitest 用例实测：`writeItem` 收到 409 后返回 `false`；`items[0]` 仍为 `{"id":"T1","title":"本地旧标题",…,"version":5}`（未被 409 响应覆盖）；`undoStack` 仍 `[]`；`error="SCHEDULE_VERSION_CONFLICT: version conflict for T1: expected 5, found 6"`；请求体 `{"title":"新标题","expectedVersion":5}` | PASS | SHELL-3 必验项成立；临时用例跑完即删，未提交。另有仓库既有 `shell/tests/schedule-store.test.ts` 4 passed 为旁证 |
 
 ## 判读规则
@@ -47,12 +47,13 @@
 
 ### 环境
 
-- 工作树：`/Users/vincento/work/develop/mini-harness/.worktrees/feat-cas-20270102`，分支 `change/schedule-adapter-cas`（`git log -1`：`bc90dce5 docs(schedule): CAS change 目录补 rebase 后读数与遗留`）。
+- 工作树：`/Users/vincento/work/develop/mini-harness/.worktrees/feat-cas-20270102`，分支 `change/schedule-adapter-cas`。**U7/U8 重跑时的 HEAD ＝ `67531186`（`fix(schedule): 清掉变基残留的冲突标记并归档 §5 收尾四项（schedule-adapter-cas）`），工作区干净**；更早的 U1–U6/U9 场次跑在变基后的 `bc90dce5` 及其后续提交态上。
 - 运行时：`node v23.11.0`（`/opt/homebrew/bin/node`）、`pnpm 10.28.2`（`/opt/homebrew/bin/pnpm`）、Python 3.13.3（uv）、macOS 15.4.1。
 - 适配进程：`cd sidecar/schedule-adapter && pnpm build`（`tsc` → `dist/src/main.js`）后
   `SCHEDULE_WORKBENCH_ROOT=/tmp/mh-cas-uat/data2 SCHEDULE_ADAPTER_PORT=3390 node dist/src/main.js`（临时数据根 + 端口 3390；另用 3391/3392 跑 U5 独立复核）。
+  **U7/U8 重跑**：在 HEAD `67531186` 上重新 `pnpm build`（exit 0），数据根 `/tmp/mh-cas-uat/rerun/data`、端口 3410。
 - 数据根初始化：`dist/vendor/core/src/index.js` 的 `ensureWorkspaceDirectories` / `writeJsonAtomic` / `commitWrite` 写 `workspace.json`（schemaVersion 1、defaultTimeZone UTC、weekStart monday、aiWritePolicy manual_each）＋一条 item `i1`（初始 `version=1`，title `I1`）。
-- 脚本与日志全部落在 `/tmp/mh-cas-uat/`（`run-all.sh`、`run-u5.sh`、`run-u7u8.sh`、`init.mjs`、`u7u8b.py`、`*.log`、`*.out`），未落进仓库。
+- 脚本与日志全部落在 `/tmp/mh-cas-uat/`（`run-all.sh`、`run-u5.sh`、`run-u7u8.sh`、`init.mjs`、`u7u8b.py`、`rerun/*`、`*.log`、`*.out`），未落进仓库。
 - 适配进程跨工具调用会被回收，故所有场次在**单次 shell 调用内**「起进程 → 跑完 → 收尾」，避免中途进程消失。
 
 ### 逐场原始输出摘录
@@ -103,19 +104,44 @@ id: a60f051d-…:3  event: schedule/changed data:{…,"revision":3}
 id: a60f051d-…:4  event: schedule/changed data:{…,"revision":4}
 ```
 
-R4（U7 / U8，mini 侧真实调用适配进程 3390，使用仓库自带 `tests/tool_harness.py` 的 `dispatch_context`）：
+R4（U7 / U8，mini 侧真实调用适配进程，使用仓库自带 `tests/tool_harness.py` 的 `dispatch_context`）。
+
+**R4-A（本轮，权威读数）**：2027-01-02 18:5x 由**独立子代理**在 **HEAD `67531186` 的干净工作树**上重跑。工作树 `/Users/vincento/work/develop/mini-harness/.worktrees/feat-cas-20270102`，运行前 `git status --short` 为空、运行后复核仍 0 行；`pnpm build`（tsc）在 HEAD 上重跑，exit 0。数据根 `/tmp/mh-cas-uat/rerun/data`（全新），适配进程端口 3410。item `i1` 初始 `version=1`；三次正确版本的正常写把 version 推到 **N=4**（1→2→3→4，`outcome=OK`），冲突后 version 仍为 4，随后带正确 `expectedVersion=4` 的对照写成功（`outcome=OK`、`status=applied`、version 4→5、revision=4）。
+
+```
+U7_OUTCOME: TOOL_IO_FAILED
+U7_CONTENT: {"ok": false, "tool": "schedule_update_item", "error": {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for i1: expected 3, found 4", "retryable": false, "field": "expectedVersion", "details": {"expectedVersion": 3, "actualVersion": 4}, "epoch": "7851c895-799e-4b91-bf3d-4109f0edb176", "revision": 3}}
+U7_PASS: True
+CONTROL_OUTCOME: OK      # 带正确 expectedVersion=4 的对照写
+CONTROL_STATUS: applied
+CONTROL_ITEM_VERSION: 5
+U8_UPDATE_BRIEF:
+【状态】目标 item i1 当前：id="i1"，title="MINI-GOOD"，kind="task"，status="planned"，projectId="p1"，plainDate="2026-01-01"，version=5；version=5；读取时间 2027-01-02T10:56:06+00:00（epoch=7851c895-799e-4b91-bf3d-4109f0edb176，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）
+【schema】本次写入字段：id（字符串，匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$）、expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW）、title（字符串，1-80 字符）；工具入参禁止未知字段（extra=forbid）；core itemBaseSchema 为 z.object 非 strict，未知字段可能被静默丢弃；本工具只写单条 item，不删 stage/project，不触发级联
+【上下文】日期范围：2026-01-01 → 2026-01-01；日程视图范围：2026-12-28 → 2027-01-24；所属项目：p1
+【改动理由】标题写错了
+U8_DELETE_BRIEF:  # 与 update 逐字同构，仅【改动理由】= 这个任务已经不需要了
+【状态】…version=5；version=5；读取时间 2027-01-02T10:56:06+00:00（epoch=7851c895-…，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）
+【schema】…expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW）…
+U8_OLD_PHRASE_present: False   # 「不能假定 CAS」「忽略 expectedVersion」两条短语，update/delete 均全文检索为 False
+U8_CAS_present: True
+```
+
+原始脚本与日志（均在仓库外）：`/tmp/mh-cas-uat/rerun/{run.sh,u7u8.py,preflight.log,init.log,u7u8.out,state.json,adapter.log}`。
+
+**R4-B（上一轮证据，已作废）**：2027-01-02 10:2x 的 U7/U8 实测取自**含未提交修复的工作树**——当时 HEAD（`e0d1fd87` 变基提交）里 `src/mini_harness/tools/schedule_tools.py` 还残留一行合并冲突标记 `<<<<<<< HEAD`，该模块按该提交态 import 即 `IndentationError`；实测是在工作树里手工清掉该行（未提交）之后跑的，因此该行所属提交（`67531186`）一旦落地，证据即与最终 HEAD 不一致。上一轮读数原文（保留可追溯，**不再作为验收依据**）：
 
 ```
 U7_OUTCOME: TOOL_IO_FAILED
 U7_CONTENT: {"ok": false, "tool": "schedule_update_item", "error": {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for i1: expected 4, found 5", "retryable": false, "field": "expectedVersion", "details": {"expectedVersion": 4, "actualVersion": 5}, "epoch": "a60f051d-…", "revision": 4}}
 U8_UPDATE_BRIEF:
-【状态】目标 item i1 当前：id="i1"，title="CONC-A"，kind="task"，status="planned"，projectId="p1"，plainDate="2026-01-01"，version=5；version=5；读取时间 2027-01-02T10:26:09+00:00（epoch=a60f051d-…，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）
-【schema】本次写入字段：id（字符串，匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$）、expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW）、title（字符串，1-80 字符）；工具入参禁止未知字段（extra=forbid）；core itemBaseSchema 为 z.object 非 strict，未知字段可能被静默丢弃；本工具只写单条 item，不删 stage/project，不触发级联
-【上下文】日期范围：2026-01-01 → 2026-01-01；日程视图范围：2026-12-28 → 2027-01-24；所属项目：p1
-【改动理由】标题写错了
+【状态】目标 item i1 当前：id="i1"，title="CONC-A"，…，version=5；version=5；读取时间 …（epoch=a60f051d-…，revision=4）；带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT（本次带 expectedVersion=5）
+【schema】…expectedVersion（整数 ≥ 1 或 null；带则服务端做 CAS 判定…）…
 U8_OLD_PHRASE_present: False
 U8_CAS_present: True
 ```
+
+两轮结论一致（PASS），但**权威读数以 R4-A 为准**。
 
 R5（U9 / SHELL-3，临时 vitest 用例 `shell/tests/tmp-uat-shell3.test.ts`，跑完已删除）：
 
@@ -136,10 +162,11 @@ SHELL3_REQUEST_BODY: {"title":"新标题","expectedVersion":5}
 - sidecar：`./node_modules/.bin/vitest run` → `Test Files 1 failed | 19 passed (20)`，`Tests 1 failed | 149 passed (150)`；唯一失败为已钉住的 `vendor/tests/core/stage-wip-limit.test.ts > 013.2`（缺 `vendor/web/app/prototype/workspace.tsx`，与 CAS 无关）。
 - python：`uv run pytest tests/test_schedule_tools.py` → `10 passed in 0.48s`。
 - `scripts/gate.sh` 的 vendor 指纹段：`共 33 项：OK 30 / PATCHED 3 / DRIFT 0 / MISSING 0 / EXTRA 0`（其中 `vendor/core/src/index.ts` 标 PATCHED＝本次 P8 补丁）；门禁脚本在本环境超过单次调用时限，后续 vitest 段已单独跑完。
+- **U7/U8 重跑后（2027-01-02 18:5x，HEAD `67531186`）的门禁复核**：`uv run --frozen pytest tests/test_schedule_tools.py` → `10 passed in 0.48s`；`npx --no-install openspec validate schedule-adapter-cas --strict` → `Change 'schedule-adapter-cas' is valid`；`python3 scripts/check-lessons.py` → `lessons 校验通过：收件箱 15 条（上限 15），规则表 18 行（上限 20），11 条 enforced，退役 4 条，全文 260 行（预算 260）`（本轮未新增 lessons 条目）。
 
 ### 局限与未覆盖项
 
-- **L1（重要，已处置）**：变基时 `src/mini_harness/tools/schedule_tools.py` 的 `UpdateItemArgs` 块残留了一行合并冲突标记 `<<<<<<< HEAD`（rebase 提交 `e0d1fd87` 把它一起提交进去了），按该 HEAD 提交态 `mini_harness.tools.schedule_tools` 无法 import（`py_compile` → `IndentationError`）。**本轮已把该行清掉并单独提交**（`fix(schedule): 清掉变基残留的冲突标记`）；本次 U7/U8 的实测正是在**含该修复的工作树**上跑的（模块可正常 import），读数成立。门禁复跑：sidecar `149 passed / 1 已钉住失败`、python `tests/test_schedule_tools.py` `10 passed`。
+- **L1（重要，已处置并已复验）**：变基时 `src/mini_harness/tools/schedule_tools.py` 的 `UpdateItemArgs` 块残留了一行合并冲突标记 `<<<<<<< HEAD`（rebase 提交 `e0d1fd87` 把它一起提交进去了），按该 HEAD 提交态 `mini_harness.tools.schedule_tools` 无法 import（`py_compile` → `IndentationError`）。该行已由提交 `67531186`（`fix(schedule): 清掉变基残留的冲突标记并归档 §5 收尾四项`）清掉。**上一轮的 U7/U8 实测是在含该未提交修复的工作树上跑的**（模块可正常 import），那一轮的读数**已作废**、不再作为验收依据（原文保留在执行记录 R4-B）；**本轮 U7/U8 由独立子代理在 HEAD `67531186` 的干净工作树上重跑，读数取自 HEAD 态**（执行记录 R4-A）。门禁复跑：sidecar `149 passed / 1 已钉住失败`、python `tests/test_schedule_tools.py` `10 passed`。
 - **L2**：U8 的「审批卡」是在工具层取 `approval_brief` 钩子输出（与审批卡展示同一段文案），未走真机 UI 审批卡截图；文案口径本身已逐字核对。
 - **L3**：U9 在壳侧用 mock `fetch` 返回 409，验证的是「壳收到 409 不覆盖本地」的本地状态机行为（`writeItem` catch 只 `set({error})`）；未做壳↔真实适配进程的端到端联调（壳走同源代理，未在本环境起壳前端）。
 - **L4**：U1/U4/U5 只验了「item 标题/字段与文件字节不变、revision 不前进、无 changed 帧」，未逐字节比对 `audit/` 目录（core 侧另有零写入断言，见 `vendor/core` 用例）。
