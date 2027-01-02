@@ -1,6 +1,6 @@
 # schedule-integrations-config：tasks
 
-> **状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@6917a46f` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）；收尾四项：**UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（2027-01-01 / 2027-01-02），**真实端点（3.1）未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`），**归档 sync（3.5）本轮不做**。
+> **状态（2026-12-30 立，2027-01-02 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@6917a46f` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）；收尾四项：**真实端点（3.1）、UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（3.1 于 2027-01-02 实跑，六个 schedule 工具在真实适配进程上 6/6，修前对照 0/6），**归档 sync（3.5）本轮不做**。
 > 每个任务是一个 red → green 单切片，括号里是它测的 seam；不新增 seam（11 §7：落既有 seam ② 工具契约与 ⑥ CLI 黑盒）。
 > P-1..P-4 已于 2026-12-30 裁并写回 `proposal.md` / `design.md` §5；判据按已裁口径写。
 
@@ -40,7 +40,7 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 真实端点验收（记录 `docs/verification/schedule-integrations-config-real-endpoint.md`）——**未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`，等 #286 落地）
+- [x] 3.1 真实端点验收（记录 `docs/verification/schedule-integrations-config-real-endpoint.md`）——2027-01-02 实跑：起真进程（真实日程服务 workbench `3222`、修后适配进程 `3220`、修前对照适配进程 `3221`），mini 侧用 #291 分支工作树（`PYTHONPATH` 指向该工作树 `src`，非主目录修前代码）；**六个 schedule 工具在真实适配进程上 6/6 全过**（创建→读→改→删→删后复读 `SCHEDULE_ITEM_NOT_FOUND`），**修前对照 0/6**（同套 mini 侧、只换上游进程，全部 `SCHEDULE_NOT_FOUND` / `no route for …`）；epoch 恒定、revision 随写 +1；错误路径结构化失败（不存在 id、被拒写入、非法入参）；F2（workbench 直连缺 `GET /api/items/{id}`，实测 405）**未解决**，只影响 workbench 直连那一支、不影响适配进程 6/6；新发现 F8（适配进程忽略 `expectedVersion`，无 CAS）
 - [x] 3.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/schedule-integrations-config-uat.md`）——2027-01-01 由独立子代理执行并判决，总判决 `PASS WITH FINDINGS`（U1–U6 逐场原始证据与判决齐全）；唯一 finding：U4 `integrations = true` 的 stderr 未带 `CONFIG_INVALID_VALUE` 字面量（退出码 2 与不建日志均符合）
 - [x] 3.3 变异测试一轮（记录 `docs/verification/schedule-integrations-config-mutation.md`）——2027-01-02 跑完 15 条变异，最终 15/15 杀死；存活 1 条（M7：`url` 不再拒 userinfo / query / fragment），已按规则补判据（`tests/test_cli_config.py` 既有用例表新增 3 例）后复验杀死；实验在临时副本 `.tmp/mutation/src` 内完成，仓库源码未被写入
 - [x] 3.4 Learning Gate：可复用教训写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`——2027-01-02 写 L-205「变异锚点必须先核对源码当前文本：锚点 0 次是『施加失败』，不是『存活』」（Class: 判断）；收件箱 14/15、全文 244/260，预算内
