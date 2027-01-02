@@ -21,6 +21,7 @@ import sys
 import zipfile
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from types import FrameType
 from typing import Any
@@ -53,6 +54,13 @@ from mini_harness.cli.provider_store import (
 from mini_harness.cli.schedules import make_scheduler, patch_task, task_from_body, task_view
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.config import (
+    ConfigFailure,
+    ScheduleIntegration,
+    build_schedule_integration,
+    discover_config,
+    load_config,
+)
 from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
@@ -85,6 +93,7 @@ from mini_harness.session.host import (
     request_title,
     resolve_approval,
     resolve_member_approval,
+    resolve_plan_answer,
     resolve_question,
     resolve_quote,
     resume_session,
@@ -116,7 +125,13 @@ from mini_harness.skills import (
     skill_roots,
 )
 from mini_harness.tools.command_runner import SandboxUnavailable
-from mini_harness.tools.schedule_tools import local_schedule_token, schedule_base_url
+from mini_harness.tools.schedule_plan import PLAN_STORE
+from mini_harness.tools.schedule_tools import (
+    DEFAULT_SCHEDULE_URL,
+    SCHEDULE_URL_ENV,
+    local_schedule_token,
+    normalize_schedule_url,
+)
 from mini_harness.tools.team_messaging import TEAM_QUEUE_FULL
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
@@ -136,6 +151,7 @@ RATE_WINDOW_SECONDS = 60.0
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SCHEDULE_PREFIX = "/schedule"
+# SSE 是长连接：读超时对它恒为 `None`（既有行为）；普通请求的读超时取生效配置（已裁 P-3）。
 _SCHEDULE_PROXY_TIMEOUT = httpx.Timeout(connect=2.0, read=None, write=5.0, pool=2.0)
 _SCHEDULE_STRIP = frozenset(
     "host authorization content-length connection keep-alive transfer-encoding te trailer "  # noqa: SIM905
@@ -489,6 +505,25 @@ def _peer(request: web.Request) -> str:
     return request.remote or "unknown"
 
 
+def _host_schedule_integration(state: HostState) -> ScheduleIntegration | None:
+    """`/schedule/*` 代理与日程工具同源读同一份 `[integrations.schedule]`（已裁 P-2，2026-12-30）。
+
+    读不到配置或形状不对时返回 `None`：会话装配会把同一份配置当参数错误报出来，代理这一侧按
+    「关闭」处理（沿用既有 `_schedule_url is None` 分支），服务器启动期不因此炸掉。
+    """
+    workspace = (
+        Path(state.defaults.workspace) if state.defaults.workspace is not None else Path.cwd()
+    )
+    path = discover_config(workspace, state.defaults.config)
+    if path is None:
+        return ScheduleIntegration()
+    values = load_config(path)
+    if isinstance(values, ConfigFailure):
+        return None
+    integration = build_schedule_integration(values.get("integrations"))
+    return None if isinstance(integration, ConfigFailure) else integration
+
+
 def _capabilities(state: HostState) -> dict[str, bool | int]:
     """启动期快照：权限开关与资源上限，供壳在新会话面板事前预判。
 
@@ -529,10 +564,16 @@ class HostServer:
         self._tls = tls
         self._ssl_context = ssl_context
         self._static_root = static_root
-        try:
-            self._schedule_url: str | None = schedule_base_url()
-        except ValueError:
-            self._schedule_url = None
+        integration = _host_schedule_integration(state)
+        self._schedule_read_timeout = (integration or ScheduleIntegration()).timeout
+        self._schedule_url: str | None = None
+        if integration is not None and integration.enabled:
+            # 已裁 P-4：配置显式 url 优先，迁移窗口内环境变量兜底，两者都没有才取缺省。
+            raw = integration.url or os.environ.get(SCHEDULE_URL_ENV) or DEFAULT_SCHEDULE_URL
+            try:
+                self._schedule_url = normalize_schedule_url(raw)
+            except ValueError:
+                self._schedule_url = None
         session_dir = state.defaults.session_dir
         self._session_root = (
             Path(session_dir) if session_dir is not None else Path.cwd() / "sessions"
@@ -582,6 +623,22 @@ class HostServer:
         router.add_post(
             f"{SESSIONS_PATH}/{{session_id}}/questions/{{question_id}}",
             self._post_question,
+        )
+        router.add_post(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}",
+            self._post_schedule_plan,
+        )
+        router.add_get(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}",
+            self._get_schedule_plan,
+        )
+        router.add_patch(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}/rows/{{row_id}}",
+            self._patch_schedule_plan_row,
+        )
+        router.add_post(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}/rows/{{row_id}}/undone",
+            self._post_schedule_plan_row_undone,
         )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
@@ -672,7 +729,11 @@ class HostServer:
 
     # fmt: off
     async def _schedule_proxy(self, request: web.Request) -> web.StreamResponse:
-        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
+        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。
+
+        `enabled = false` 与地址无效共用同一个门（已裁 P-2）：`_schedule_url is None` 时按既有
+        结构化错误返回。读超时取生效配置，SSE 除外——长连接不能被读超时掐断。
+        """
         if self._schedule_url is None:
             return _error(400, "SCHEDULE_INVALID_ARGUMENT", "日程服务地址无效或不是 loopback")
         tail = unquote(request.match_info.get("tail", ""))
@@ -685,7 +746,10 @@ class HostServer:
         headers["authorization"] = f"Bearer {local_schedule_token()}"
         headers["host"] = urlsplit(self._schedule_url).netloc
         origin, body = request.headers.get("Origin"), await request.read()
-        async with httpx.AsyncClient(trust_env=False, timeout=_SCHEDULE_PROXY_TIMEOUT) as client:
+        streaming = "text/event-stream" in request.headers.get("Accept", "").lower()
+        timeout = _SCHEDULE_PROXY_TIMEOUT if streaming else httpx.Timeout(
+            connect=2.0, read=self._schedule_read_timeout, write=5.0, pool=2.0)
+        async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
             try:
                 outgoing = client.build_request(request.method, url, headers=headers, content=body)
                 upstream = await client.send(outgoing, stream=True)
@@ -1621,6 +1685,128 @@ class HostServer:
         if not resolve_question(handle, question_id, answer=answer):
             return _error(404, "SESSION_NOT_FOUND", f"没有待决的问题：{question_id}")
         return web.json_response({"resolved": True}, status=200)
+
+    async def _post_schedule_plan(self, request: web.Request) -> web.Response:
+        """确认卡应答：`POST /sessions/{id}/schedule-plans/{plan_id}`（与 questions 同形）。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        plan_id = request.match_info["plan_id"]
+        plan = PLAN_STORE.get(plan_id)
+        if plan is None or plan.session_id != session_id:
+            return _error(404, "PLAN_NOT_FOUND", f"没有这个计划：{plan_id}")
+        if plan.status == "expired":
+            return _error(410, "PLAN_EXPIRED", "计划已过期，只能重新生成")
+        if plan.status != "plan":
+            return _error(404, "PLAN_ALREADY_ANSWERED", f"计划已应答：{plan_id}")
+        rows_raw = body.get("rows", [])
+        if not isinstance(rows_raw, list):
+            return _error(400, "INVALID_ARGUMENT", "rows 必须是数组")
+        rows = [
+            {
+                "row_id": str(item.get("row_id")),
+                "adopt": bool(item.get("adopt")),
+                "to_inbox": bool(item.get("to_inbox")),
+            }
+            for item in rows_raw
+            if isinstance(item, dict) and isinstance(item.get("row_id"), str)
+        ]
+        reject_all = bool(body.get("reject_all"))
+        raw_opinion = body.get("opinion")
+        opinion = raw_opinion if isinstance(raw_opinion, str) else ""
+        status, _ = PLAN_STORE.answer(plan_id, rows=rows, reject_all=reject_all, opinion=opinion)
+        if status == "expired":
+            return _error(410, "PLAN_EXPIRED", "计划已过期，只能重新生成")
+        if status != "ok":
+            return _error(404, "PLAN_NOT_FOUND", f"没有待答的计划：{plan_id}")
+        payload = json.dumps(
+            {"rows": [] if reject_all else rows, "reject_all": reject_all, "opinion": opinion}
+        )
+        if not resolve_plan_answer(handle, plan_id, answer=payload):
+            return _error(404, "PLAN_NOT_FOUND", f"没有待答的计划：{plan_id}")
+        return web.json_response({"resolved": True}, status=202)
+
+    async def _get_schedule_plan(self, request: web.Request) -> web.Response:
+        """计划卡重放：从进程内存按 `plan_id` 取回正文（不落盘、不进事件日志）。"""
+        session_id = request.match_info["session_id"]
+        plan_id = request.match_info["plan_id"]
+        plan = PLAN_STORE.get(plan_id)
+        if plan is None or plan.session_id != session_id:
+            return _error(404, "PLAN_NOT_FOUND", f"没有这个计划：{plan_id}")
+        return web.json_response(
+            {
+                "plan_id": plan.plan_id,
+                "status": PLAN_STORE.view_status(plan),
+                "rejected": plan.rejected,
+                "round": plan.round,
+                "expires_at": datetime.fromtimestamp(plan.expires_at, UTC).isoformat(),
+                "rows": [
+                    {
+                        "row_id": r.get("row_id"),
+                        "op": r.get("op"),
+                        "target_id": r.get("target_id"),
+                        "display": r.get("display"),
+                        "write": r.get("write"),
+                        "result": PLAN_STORE.result_of(plan_id, str(r.get("row_id"))),
+                    }
+                    for r in plan.rows
+                ],
+            },
+            status=200,
+        )
+
+    async def _post_schedule_plan_row_undone(self, request: web.Request) -> web.Response:
+        """单行撤销完成后置「已撤销」（内存）：再次点撤销不再做重复补偿。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        plan_id = request.match_info["plan_id"]
+        plan = PLAN_STORE.get(plan_id)
+        if plan is None or plan.session_id != session_id:
+            return _error(404, "PLAN_NOT_FOUND", f"没有这个计划：{plan_id}")
+        changed = PLAN_STORE.mark_undone(plan_id, request.match_info["row_id"])
+        if not changed:
+            return _error(409, "PLAN_ROW_NOT_UNDOABLE", "这一行不能撤销（未写入或已撤销）")
+        return web.json_response({"undone": True}, status=200)
+
+    async def _patch_schedule_plan_row(self, request: web.Request) -> web.Response:
+        """计划态「调整时间」：改**计划行**（不写盘）；该行凭证作废（需重新勾选）。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        patch = {
+            k: v
+            for k, v in (body if isinstance(body, dict) else {}).items()
+            if isinstance(v, (str, int))
+        }
+        status, _ = PLAN_STORE.adjust_row(
+            request.match_info["plan_id"],
+            request.match_info["row_id"],
+            session_id=session_id,
+            patch=patch,
+        )
+        if status == "not_found":
+            return _error(404, "PLAN_NOT_FOUND", "没有这个计划或行")
+        if status == "expired":
+            return _error(410, "PLAN_EXPIRED", "计划已过期，只能重新生成")
+        if status == "answered":
+            return _error(409, "PLAN_ALREADY_ANSWERED", "计划已应答，不能再改计划行")
+        if status == "invalid":
+            return _error(400, "INVALID_ARGUMENT", "只能调整计划行的时间/时长")
+        return web.json_response({"adjusted": True}, status=200)
 
     def _acquire_stream(self, session_id: str) -> bool:
         """全局与每会话的 SSE 连接上限同档；读类与订阅类共用这一份计数。"""

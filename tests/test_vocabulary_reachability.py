@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
@@ -536,6 +537,43 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
 
     # seam ②⑦：Team 消息的两个结果词——目标不可达与队列已满（C-07）。
     await _run_team_message_words(run, tmp_path, workspace)
+
+    # seam ②：确认卡轮次上限——PLAN_ROUND_LIMIT 只在连续整批否决到上限时产出。
+    from mini_harness.tools import schedule_tools as st
+
+    class _RejectGate:
+        async def request(self, *, plan_id: str, question: str) -> str | None:
+            return json.dumps({"rows": [], "reject_all": True, "opinion": ""})
+
+    _, plan_env = build_session_env(tmp_path, "s-reach-plan", FixtureProvider(entries=[]))
+    for _ in range(2):
+        plan_env.log.append(
+            "question/answered",
+            {"question_id": "old", "answer": "{}", "kind": "schedule-plan", "reject_all": True},
+        )
+    plan_env = replace(plan_env, plan_gate=_RejectGate())
+    plan_registry = ToolRegistry(
+        st.schedule_tool_definitions(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"items": []})),
+            base_url="http://127.0.0.1:9",
+            token="t",
+        )
+    )
+    await run(
+        "schedule_confirm_write_plan",
+        {
+            "rows": [
+                {
+                    "rowId": "r1",
+                    "op": "create",
+                    "write": {"title": "x", "projectId": "p1", "kind": "task"},
+                    "reason": "r",
+                }
+            ]
+        },
+        registry=plan_registry,
+        session=plan_env,
+    )
 
     vocabulary = set(get_args(ToolOutcome))
     assert observed == vocabulary, f"missing={vocabulary - observed} extra={observed - vocabulary}"

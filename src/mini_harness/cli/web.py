@@ -285,7 +285,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False)
+        # trust_env=False：不继承 HTTP_PROXY / NO_PROXY / netrc（ADR-0006 第 2 条）。
+        app.state.client = httpx.AsyncClient(
+            timeout=_UPSTREAM_TIMEOUT, follow_redirects=False, trust_env=False
+        )
         try:
             yield
         finally:

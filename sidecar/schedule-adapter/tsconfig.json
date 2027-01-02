@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2024", "lib": ["ES2024"], "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true, "skipLibCheck": true, "rootDir": ".", "outDir": "dist",
+    "types": ["node"], "paths": { "@schedule-workbench/core": ["./vendor/core/src/index.ts"] }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vendor/core/src/**/*.ts", "vendor/tests/**/*.ts"]
+}

@@ -767,3 +767,109 @@ tools = ["read"]
     assert "config.preset_deprecated" in result.stderr
     assert "config.preset_conflict" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) != []
+
+
+def test_schedule_integration_defaults_keep_the_six_tools(tmp_path: Path) -> None:
+    """缺省（不写该段）：六个 `schedule_*` 工具与加本配置段之前逐项相同（已裁 P-1）。"""
+    result = _run_with_config(tmp_path, "")
+
+    assert result.returncode == 0, result.stderr
+    tools = _start_payload(tmp_path)["tools"]
+    assert isinstance(tools, list)
+    assert [name for name in tools if name.startswith("schedule_")] == list(SCHEDULE_TOOL_NAMES)
+
+
+def test_schedule_integration_valid_section_is_accepted(tmp_path: Path) -> None:
+    result = _run_with_config(
+        tmp_path,
+        '[integrations.schedule]\nenabled = true\nurl = "http://127.0.0.1:3210"\ntimeout = 5\n',
+    )
+
+    assert result.returncode == 0, result.stderr
+    tools = _start_payload(tmp_path)["tools"]
+    assert isinstance(tools, list)
+    assert [name for name in tools if name.startswith("schedule_")] == list(SCHEDULE_TOOL_NAMES)
+
+
+def test_schedule_integration_disabled_drops_the_six_tools(tmp_path: Path) -> None:
+    """`enabled = false`：`session/start.payload.tools` 一个都不含（已裁 P-2 的工具面一半）。"""
+    result = _run_with_config(tmp_path, "[integrations.schedule]\nenabled = false\n")
+
+    assert result.returncode == 0, result.stderr
+    tools = _start_payload(tmp_path)["tools"]
+    assert isinstance(tools, list)
+    assert [name for name in tools if name.startswith("schedule_")] == []
+
+
+def test_schedule_integration_bad_shapes_are_argument_errors(tmp_path: Path) -> None:
+    """未知键/子段 → `CONFIG_UNKNOWN_KEY`；类型与形状不对 → `CONFIG_INVALID_VALUE`；都不建日志。"""
+    cases: tuple[tuple[str, str, str | None], ...] = (
+        ("[integrations.schedule]\nretries = 3\n", "retries", "CONFIG_UNKNOWN_KEY"),
+        ("[integrations.calendar]\nenabled = true\n", "calendar", "CONFIG_UNKNOWN_KEY"),
+        ("[integrations]\nschedule = 1\n", "integrations.schedule", "CONFIG_INVALID_VALUE"),
+        ('[integrations.schedule]\nurl = "http://10.0.0.5:3210"\n', "url", "CONFIG_INVALID_VALUE"),
+        (
+            '[integrations.schedule]\nurl = "http://127.0.0.1:3210/api"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        # url 只接受 scheme://host[:port]：带 userinfo / query / fragment 一律拒（变异 M7 补判据）。
+        (
+            '[integrations.schedule]\nurl = "http://user:pw@127.0.0.1:3210"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        (
+            '[integrations.schedule]\nurl = "http://127.0.0.1:3210?x=1"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        (
+            '[integrations.schedule]\nurl = "http://127.0.0.1:3210#frag"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        ("[integrations.schedule]\ntimeout = true\n", "timeout", "CONFIG_INVALID_VALUE"),
+        ("[integrations.schedule]\ntimeout = 0\n", "timeout", "CONFIG_INVALID_VALUE"),
+        ("[integrations.schedule]\ntimeout = -1\n", "timeout", "CONFIG_INVALID_VALUE"),
+        ('[integrations.schedule]\nenabled = "yes"\n', "enabled", "CONFIG_INVALID_VALUE"),
+        # 关闭时仍校验 url / timeout：不是静默忽略（任务 1.3）。
+        (
+            "[integrations.schedule]\nenabled = false\ntimeout = 0\n",
+            "timeout",
+            "CONFIG_INVALID_VALUE",
+        ),
+    )
+    for index, (body, needle, code) in enumerate(cases):
+        case = tmp_path / f"case-{index}"
+        case.mkdir()
+        result = _run_with_config(case, body)
+
+        assert result.returncode == 2, body
+        assert "INVALID_ARGUMENT" in result.stderr, body
+        assert needle in result.stderr, body
+        assert code is None or code in result.stderr, body
+        assert list((case / "sessions").glob("*.jsonl")) == [], body
+
+
+def test_schedule_integration_top_level_type_is_an_argument_error(tmp_path: Path) -> None:
+    """`integrations = true`：顶层不是表，配置读取期就拒（退出码 2、不建日志）。"""
+    result = _run_with_config(tmp_path, "integrations = true\n")
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "integrations" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_schedule_tools_in_the_whitelist_require_the_switch(tmp_path: Path) -> None:
+    """关闭时六个工具不在目录里，白名单写它就是未注册工具名。"""
+    result = _run_with_config(
+        tmp_path,
+        'tools = ["read", "schedule_get_state"]\n[integrations.schedule]\nenabled = false\n',
+    )
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "schedule_get_state" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []

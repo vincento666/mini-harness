@@ -2531,6 +2531,22 @@ a {
   color: rgb(var(--label-caption));
 }
 
+/* A-7 审批简报：四类信息按行给，保留换行；长内容自己滚，不撑爆审批条。 */
+.approval-brief {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-secondary));
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+}
+
 .approval-foot {
   display: flex;
   align-items: center;

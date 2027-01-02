@@ -159,6 +159,8 @@ export function derivePhase(
       case "approval/request": {
         const callId = payload.tool_call_id;
         if (typeof callId !== "string") break;
+        // 确认卡凭证消费的 approval/request 不是待审批条（人已在卡上批准），相位不算等待审批。
+        if (payload.source === "plan_card") break;
         // 本地已裁决但 durable 结论还没落盘：不再算「等待你的审批」，相位落回工具/生成。
         if (decidedApprovals?.has(callId) === true) break;
         approvals.set(callId, {

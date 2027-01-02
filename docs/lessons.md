@@ -188,6 +188,32 @@
 - Why not executable: 是否「误改」取决于跑测者对证据目录的归属判断，静态检查只能看到 tracked 文件被改，不知道是否预期。
 - Next use: 跑全量测试与 E2E 前后各看一次 `git status --short`；basetemp 与 E2E 截图都写到 `/tmp`，不进仓库；发现 tracked 证据文件被改先还原再继续
 
+### L-205 钉住式门禁与副本对账要钉「量」；声明了必须真判定；变异锚点 0 次是「施加失败」不是「存活」
+
+- Seen: 3 条（2026-12-31，sidecar 门禁 + vendored core 漂移检查返工；2027-01-02，schedule-integrations-config 变异轮）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-31
+- LastSeen: 2027-01-02
+- Reconfirmed: docs/verification/schedule-integrations-config-mutation.md
+- Context: sidecar 门禁只判「失败是否在钉住清单内」；漂移检查对已声明补丁只判「与源不同」；变异锚点写成合并条件行的片段，源码实际多一个 `or p.path not in ("", "/")`，锚点出现 0 次，首轮被记成「施加失败」而非变异结果
+- Observation: 删掉 30 条用例（104 passed / 1 钉住失败）门禁仍 exit 0；把补丁文件改一个字节，漂移仍判 PATCHED 放行。修法：门禁加通过数下限 134，漂移改校验补丁后 sha256（清单缺列判 exit 2）。第一版只写了 `MIN_PASSED = 134` 却没写判定，等于没修——与 L-201「常量没有消费者就是没接线」同型，保留该条并并列。两处都用探针跑出红证（104 passed / 改一字节）才提交。变异脚本必须区分三态——锚点 0 次（施加失败，未真正改坏代码）、锚点多于 1 次（歧义，拒绝施加）、施加成功且测试变红（杀死）。把「施加失败」当「存活」会虚增存活率并掩盖真实缺口；反过来「施加失败」直接跳过也会漏掉该变异。锚点要从当前源码文本抄，不要凭记忆写；源码一改，锚点先失效。
+- Executor: `sidecar/schedule-adapter/scripts/gate.sh`、`scripts/check-vendored-core-drift.py`
+- Why not executable: 判断「锚点该长什么样」需要读当前源码语义，静态脚本只能验锚点存在与唯一，不能保证它仍指向同一条语义分支。（门禁与漂移两面的判定已由本条 Executor 落地。）
+- Next use: 新增门禁或校验先问「删掉什么会红」，用探针跑出红证再提交；只声明常量不判定不算修；写变异脚本时锚点从源码现抄并断言 `count == 1`；结果表里三态分列，施加失败必须补跑后才能出存活结论；变异轮收尾重新核对锚点是否仍命中
+
+### L-206 契约与边界的隐含假设要显式化：状态码、拒绝副作用、单写者、副本依赖、体积口径
+
+- Seen: 3 条（2026-12-31，sidecar 适配层返工 + PR-6 收尾）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-31
+- LastSeen: 2026-12-31
+- Context: sidecar 返工：aiWritePolicy 状态码未定、400 仍推进 revision、并发写塌缩、tests/core 越界读盘、PR-6 体积记错
+- Observation: 契约只写「该字段不被写入」没写状态码，实现跟冻结源回 400 自洽但无判据钉住。契约写「校验失败不推进 revision」时，第一版按「已提交写各 +1」修，400 仍推进——根因是缺前置全量校验（冻结源先全量校验再写），修在校验层不在记账层。「单写者」假设下 core 用模块级 `pending` / `currentRoot` 记变更，6 条并发写塌成 1 条记录；要 `AsyncLocalStorage` 隔离加同 root 串行，只做其一仍丢记录或留跨 root 状态。副本只裁 `packages/core`，测试树却读 `web/app/prototype/workspace.tsx`，只能钉住 1 条已知失败。体积口径不写明就记错：PR-6 先记 +1,075，含门禁修复后实为 +1,077。
+- Why not executable: 状态码、「修在哪一层」与单写者边界要读契约与冻结源判断；越界读盘要判断哪些路径越出副本范围，哈希对账看不到运行时读了什么。
+- Next use: 契约没写死的请求语义先补判据再实现；被拒请求零副作用；隐含并发假设要显式串行或拒绝；搬测试树先扫它读哪些文件；体积写明自写/整包与增删口径
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。

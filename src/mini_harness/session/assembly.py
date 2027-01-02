@@ -12,9 +12,11 @@ import uuid
 from argparse import Namespace
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from mini_harness.attachments import read_from_root
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
@@ -22,6 +24,7 @@ from mini_harness.config import (
     build_goal_policy,
     build_memory_options,
     build_registry,
+    build_schedule_integration,
     build_subagent_policy,
     build_team_budget,
     build_team_enabled,
@@ -198,6 +201,8 @@ def build_provider(
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
     `vision` 与 `attachment_root` 只对 openai 兼容适配器有意义：mock 不回图，也不读附件。
+    `attachment_root` 在这一层换成「按 id 读字节」的能力注入 provider：存储布局只有
+    `attachments` 一处真源，provider 不依赖它（依赖方向只允许 events 与 contracts）。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -246,6 +251,9 @@ def build_provider(
             return value if isinstance(value, str) else None
 
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
+        read_attachment = (
+            None if attachment_root is None else partial(read_from_root, attachment_root)
+        )
         provider = OpenAICompatProvider(
             base_url=endpoint.base_url,
             model=endpoint.model,
@@ -255,7 +263,7 @@ def build_provider(
             # 强度的线上形态按 provider 分流：`off` 在 DeepSeek / OpenRouter 上要发 `none`。
             provider_name=provider_name,
             vision=vision,
-            attachment_root=attachment_root,
+            read_attachment=read_attachment,
         )
         return provider, endpoint
     if fixture is None:
@@ -396,6 +404,11 @@ def assemble(
     memory_options = build_memory_options(layered.memory)
     if isinstance(memory_options, ConfigFailure):
         return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
+    # 日程集成开关（`[integrations.schedule]`）：同时门控六个 `schedule_*` 工具与宿主
+    # `/schedule/*` 代理；关闭时 url / timeout 照样校验形状（已裁 P-1..P-4，2026-12-30）。
+    schedule_integration = build_schedule_integration(layered.integrations)
+    if isinstance(schedule_integration, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", schedule_integration.detail, EXIT_INVALID_ARGUMENT)
     team_budget = build_team_budget(layered.team)
     if isinstance(team_budget, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
@@ -499,6 +512,7 @@ def assemble(
         # 成员模型在 mock 下无处生效：装配期就拒，不等派发期（D4）。
         provider=provider_name,
         legacy=layered.subagent,
+        schedule=schedule_integration,
     )
     if isinstance(team_table, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_table.detail, EXIT_INVALID_ARGUMENT)
@@ -512,12 +526,14 @@ def assemble(
             skills=skills,
             recall_enabled=memory_options.recall,
             provider=provider_name,
+            schedule=schedule_integration,
         )
     subagent_policy = build_subagent_policy(
         layered.subagent,
         skills,
         recall_enabled=memory_options.recall,
         team_presets=team_catalog,
+        schedule=schedule_integration,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
@@ -527,6 +543,7 @@ def assemble(
         subagent_policy=subagent_policy,
         recall_enabled=memory_options.recall,
         capabilities=capabilities,
+        schedule=schedule_integration,
     )
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)

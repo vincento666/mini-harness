@@ -51,3 +51,4 @@ shell/.e2e-visual/
 desktop/node_modules/
 desktop/build/
 desktop/release/
+sidecar/schedule-adapter/node_modules/

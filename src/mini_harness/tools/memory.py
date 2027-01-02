@@ -28,6 +28,7 @@ from mini_harness.memory import (
     is_index_mode,
 )
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import PASSTHROUGH
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
 if TYPE_CHECKING:
@@ -563,6 +564,7 @@ def memory_tool_definitions() -> list[ToolDefinition]:
             args_model=MemoryArgs,
             mutates=True,
             run=_memory,
+            log_policy=PASSTHROUGH,
         ),
         ToolDefinition(
             name="memory_write_topic",
@@ -570,5 +572,6 @@ def memory_tool_definitions() -> list[ToolDefinition]:
             args_model=WriteTopicArgs,
             mutates=True,
             run=_memory_write_topic,
+            log_policy=PASSTHROUGH,
         ),
     ]

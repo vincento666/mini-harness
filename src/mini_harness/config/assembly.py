@@ -33,7 +33,7 @@ from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.recall import recall_tool_definitions
-from mini_harness.tools.schedule_tools import schedule_tool_definitions
+from mini_harness.tools.schedule_tools import normalize_schedule_url, schedule_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import (
     DefaultSubagentPolicy,
@@ -51,6 +51,10 @@ _PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
+# `[integrations]` 只认 `schedule` 子段；子段只认三键（已裁 P-1..P-4，2026-12-30）。
+_INTEGRATIONS_KEYS = frozenset({"schedule"})
+_SCHEDULE_KEYS = frozenset({"enabled", "url", "timeout"})
+DEFAULT_SCHEDULE_TIMEOUT = 10.0
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 # `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
@@ -69,6 +73,19 @@ class MemoryOptions:
     """`[memory]` 节的有效值；目前只有召回开关，默认关闭。"""
 
     recall: bool = False
+
+
+@dataclass(frozen=True)
+class ScheduleIntegration:
+    """`[integrations.schedule]` 的有效值。
+
+    `url` 是**配置文件显式给出**的地址（已按 loopback 规则归一化）；`None` 是「没给」——
+    迁移窗口内由 `MINIHNS_SCHEDULE_URL` 兜底，两者都没有才取缺省（已裁 P-4，2026-12-30）。
+    """
+
+    enabled: bool = True
+    url: str | None = None
+    timeout: float = DEFAULT_SCHEDULE_TIMEOUT
 
 
 def _invalid(detail: str, code: ConfigCode = "CONFIG_INVALID_VALUE") -> ConfigFailure:
@@ -90,14 +107,17 @@ def _catalog(
     presets: DefaultSubagentPolicy | None = None,
     recall_enabled: bool = False,
     capabilities: frozenset[str] | None = None,
+    schedule: ScheduleIntegration | None = None,
 ) -> list[Any]:
     """内置工具目录的唯一拼装点；preset 校验、白名单与默认工具表都从这里取，保证同源。
 
     `capabilities` 为 None 时不裁宿主工具；preset registry 一律传空集合（子会话没有壳）。
+    `schedule` 为 None 时按缺省集成（启用、地址回落到环境变量、10.0 秒）取六个日程工具。
     """
     subagent_definitions = (
         subagent_tool_definitions() if presets is None else subagent_tool_definitions(presets)
     )
+    integration = ScheduleIntegration() if schedule is None else schedule
     return [
         *file_tool_definitions(),
         *bash_tool_definitions(),
@@ -106,7 +126,11 @@ def _catalog(
         *assistant_tool_definitions(capabilities),
         *goal_tool_definitions(),
         *memory_tool_definitions(),
-        *schedule_tool_definitions(),
+        *(
+            schedule_tool_definitions(base_url=integration.url, timeout=integration.timeout)
+            if integration.enabled
+            else ()
+        ),
         *(recall_tool_definitions() if recall_enabled else ()),
     ]
 
@@ -213,6 +237,7 @@ def _presets(
     *,
     recall_enabled: bool,
     team_presets: TeamPresetSource | None = None,
+    schedule: ScheduleIntegration | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -265,17 +290,27 @@ def _presets(
     )
     # preset registry 是给子会话编译的：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(
-        skills, presets=presets, recall_enabled=recall_enabled, capabilities=frozenset()
+        skills,
+        presets=presets,
+        recall_enabled=recall_enabled,
+        capabilities=frozenset(),
+        schedule=schedule,
     )
     for preset_id, names in tool_names.items():
         registries[preset_id] = ToolRegistry([tool for tool in catalog if tool.name in names])
     return presets
 
 
-def _known_tools(skills: Sequence[Skill], *, recall_enabled: bool) -> frozenset[str]:
+def _known_tools(
+    skills: Sequence[Skill],
+    *,
+    recall_enabled: bool,
+    schedule: ScheduleIntegration | None = None,
+) -> frozenset[str]:
     """内置目录里的全部工具名；preset 的工具名校验与 registry 白名单共用这一份。"""
     return frozenset(
-        definition.name for definition in _catalog(skills, recall_enabled=recall_enabled)
+        definition.name
+        for definition in _catalog(skills, recall_enabled=recall_enabled, schedule=schedule)
     )
 
 
@@ -285,6 +320,7 @@ def build_subagent_policy(
     *,
     recall_enabled: bool = False,
     team_presets: TeamPresetSource | None = None,
+    schedule: ScheduleIntegration | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。
 
@@ -295,10 +331,11 @@ def build_subagent_policy(
         return DefaultSubagentPolicy(team_presets=team_presets)
     return _presets(
         raw,
-        _known_tools(skills, recall_enabled=recall_enabled),
+        _known_tools(skills, recall_enabled=recall_enabled, schedule=schedule),
         skills,
         recall_enabled=recall_enabled,
         team_presets=team_presets,
+        schedule=schedule,
     )
 
 
@@ -336,6 +373,7 @@ def build_team_presets(
     provider: str | None = None,
     legacy: Mapping[str, Any] | None = None,
     on_warning: Callable[[dict[str, Any]], None] | None = _stderr_event,
+    schedule: ScheduleIntegration | None = None,
 ) -> TeamPresetTable | ConfigFailure | None:
     """`[team]` 节里的 `presets` → 已编译的 Team 预设表；没有这张表时返回 `None`。
 
@@ -369,7 +407,7 @@ def build_team_presets(
         return None
     if not isinstance(raw_presets, dict):
         return _invalid("[team] presets 必须是一张表")
-    known_tools = _known_tools(skills, recall_enabled=recall_enabled)
+    known_tools = _known_tools(skills, recall_enabled=recall_enabled, schedule=schedule)
     parsed = _preset_entries(
         raw_presets,
         known_tools,
@@ -403,7 +441,9 @@ def build_team_presets(
             f"{_names_joined(sorted(models))} 的 model 没有可生效的端点"
         )
     # 成员的工具面也从内置目录编译：子会话没有壳，宿主能力一律按空集裁。
-    catalog = _catalog(skills, recall_enabled=recall_enabled, capabilities=frozenset())
+    catalog = _catalog(
+        skills, recall_enabled=recall_enabled, capabilities=frozenset(), schedule=schedule
+    )
 
     def _entry(
         names: tuple[str, ...], persona: str | None, dirs: tuple[str, ...], model: str | None
@@ -453,6 +493,7 @@ class TeamPresetCatalog:
         recall_enabled: bool = False,
         provider: str | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        schedule: ScheduleIntegration | None = None,
     ) -> None:
         self._path = path
         self._allowed = allowed
@@ -461,6 +502,8 @@ class TeamPresetCatalog:
         self._recall_enabled = recall_enabled
         # 重载候选与装配期用同一份 provider 事实：mock 下写 `model` 在两边都失败。
         self._provider = provider
+        # 日程集成开关同样是装配期事实：重载只换 `[team.presets]`，不重新读 `[integrations]`。
+        self._schedule = schedule
         self._on_event = _stderr_event if on_event is None else on_event
         self._digest: str | None = None
         # 已记过的事件键（内容哈希或 missing/unreadable）：同一版本只记一行。
@@ -544,6 +587,7 @@ class TeamPresetCatalog:
             provider=self._provider,
             legacy=values.get("subagent"),
             on_warning=None,
+            schedule=self._schedule,
         )
         if isinstance(table, ConfigFailure):
             return table
@@ -584,6 +628,56 @@ def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | Confi
     if not isinstance(recall, bool):
         return _invalid("[memory] recall 必须是布尔值")
     return MemoryOptions(recall=recall)
+
+
+def build_schedule_integration(
+    raw: Mapping[str, Any] | None,
+) -> ScheduleIntegration | ConfigFailure:
+    """`[integrations]` 节 → 日程集成开关；未知子段/键与坏形状都是配置失败。
+
+    只认 `schedule` 子段的 `enabled` / `url` / `timeout` 三键。`enabled = false` 时
+    `url` 与 `timeout` 照样校验形状——关了不报、开了才炸不是这条配置的语义。
+    `url` 复用 `normalize_schedule_url` 的 loopback 规则，但失败从运行期前移到配置期。
+    """
+    if raw is None:
+        return ScheduleIntegration()
+    if not isinstance(raw, Mapping):
+        return _invalid("[integrations] 必须是一张表（CONFIG_INVALID_VALUE）")
+    unknown = sorted(set(raw) - _INTEGRATIONS_KEYS)
+    if unknown:
+        return _invalid(
+            f"[integrations] 里有未知的子段：{_names_joined(unknown)}（CONFIG_UNKNOWN_KEY）",
+            "CONFIG_UNKNOWN_KEY",
+        )
+    section = raw.get("schedule")
+    if section is None:
+        return ScheduleIntegration()
+    if not isinstance(section, Mapping):
+        return _invalid("[integrations.schedule] 必须是一张表（CONFIG_INVALID_VALUE）")
+    unknown = sorted(set(section) - _SCHEDULE_KEYS)
+    if unknown:
+        return _invalid(
+            f"[integrations.schedule] 里有未知的键：{_names_joined(unknown)}（CONFIG_UNKNOWN_KEY）",
+            "CONFIG_UNKNOWN_KEY",
+        )
+    enabled = section.get("enabled", True)
+    if not isinstance(enabled, bool):
+        return _invalid(
+            "[integrations.schedule] enabled 必须是 true 或 false（CONFIG_INVALID_VALUE）"
+        )
+    url = section.get("url")
+    if url is not None:
+        if not isinstance(url, str):
+            return _invalid("[integrations.schedule] url 必须是字符串（CONFIG_INVALID_VALUE）")
+        try:
+            url = normalize_schedule_url(url)
+        except ValueError as exc:
+            return _invalid(f"[integrations.schedule] url 无效：{exc}（CONFIG_INVALID_VALUE）")
+    timeout = section.get("timeout", DEFAULT_SCHEDULE_TIMEOUT)
+    numeric = not isinstance(timeout, bool) and isinstance(timeout, int | float)
+    if not numeric or not math.isfinite(timeout) or timeout <= 0:
+        return _invalid("[integrations.schedule] timeout 必须是正有限秒数（CONFIG_INVALID_VALUE）")
+    return ScheduleIntegration(enabled=enabled, url=url, timeout=float(timeout))
 
 
 def build_team_enabled(raw: Mapping[str, Any] | None) -> bool | ConfigFailure:
@@ -730,6 +824,7 @@ def build_registry(
     subagent_policy: DefaultSubagentPolicy | None = None,
     recall_enabled: bool = False,
     capabilities: frozenset[str] | None = None,
+    schedule: ScheduleIntegration | None = None,
 ) -> ToolRegistry | ConfigFailure:
     """内置定义；`None` 是全开，给了白名单就按内置顺序筛。
 
@@ -737,16 +832,19 @@ def build_registry(
     `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上；
     装配路径可以传已构建的 `subagent_policy`，两条路径共享同一份 `_known_tools`。
     `recall_enabled` 只控制 `recall` 是否进目录：关闭时白名单与 preset 引用它都是
-    `UNKNOWN_TOOL_NAME`。`capabilities` 为 None 时不裁宿主工具；装配路径传入口声明的集合。
+    `UNKNOWN_TOOL_NAME`。`schedule` 同理控制六个 `schedule_*` 是否进目录。
+    `capabilities` 为 None 时不裁宿主工具；装配路径传入口声明的集合。
     """
     policy = subagent_policy
     if policy is None and subagent is not None:
-        parsed = build_subagent_policy(subagent, skills, recall_enabled=recall_enabled)
+        parsed = build_subagent_policy(
+            subagent, skills, recall_enabled=recall_enabled, schedule=schedule
+        )
         if isinstance(parsed, ConfigFailure):
             return parsed
         policy = parsed
 
-    definitions = _catalog(skills, presets=policy, recall_enabled=recall_enabled)
+    definitions = _catalog(skills, presets=policy, recall_enabled=recall_enabled, schedule=schedule)
     # 白名单按**全量目录**校验：同一份配置要能跨入口复用，缺能力只裁不报错。
     if whitelist is not None:
         known = {tool.name for tool in definitions}

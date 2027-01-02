@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from mini_harness.provider.contract import ToolSpec
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import LogWritePolicy
 
 
 class ToolArgs(BaseModel):
@@ -65,6 +66,7 @@ ToolOutcome = Literal[
     "TOOL_OUTCOME_UNKNOWN",
     "DENIED_BY_PLAN",
     "QUESTION_UNAVAILABLE",
+    "PLAN_ROUND_LIMIT",
     "PRESENT_INVALID_PATH",
     "TODO_PARALLEL_DISABLED",
     "GOAL_ALREADY_ACTIVE",
@@ -98,6 +100,9 @@ class ToolResult:
 
 
 ToolExecutor = Callable[[Any, DispatchContext], Awaitable[ToolResult]]
+# 审批内容简报（A-7）：进入审批门**之前**现算一段给人看的内容——状态 / schema / 上下文 / 改动理由
+# 这类信息要现读才能给，所以它是异步的；`None` 表示沿用 `args.approval_detail()`。
+ApprovalBrief = Callable[[Any, DispatchContext], Awaitable[str]]
 
 # 调度类别：只读可并发，会改动/需独占的调用是 barrier。`mutates` 仍供围栏与 approval 使用。
 ConcurrencyClass = Literal["parallel", "exclusive"]
@@ -117,6 +122,11 @@ class ToolDefinition:
     capability: Capability | None = None
     # 网络能力：会在执行期访问外网的工具有此标记，联网权限关闭时派发前即拒。
     requires_network: bool = False
+    # 审批简报钩子：给了就在提问前算一段审批内容，并进 `detail` 与 `approval/request` 载荷。
+    approval_brief: ApprovalBrief | None = None
+    # 日志写入前策略：模块在工具定义旁声明；缺省按 `mutates` 推导（写 → 入参侧全擦、
+    # 结果侧原样；读 → 原样）。不进 `specs()`，对线上形状无影响。
+    log_policy: LogWritePolicy | None = None
 
     def __post_init__(self) -> None:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""

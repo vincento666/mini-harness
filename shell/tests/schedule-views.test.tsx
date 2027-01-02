@@ -7,21 +7,17 @@ import { useAppStore } from "../src/stores/app";
 import { useScheduleStore } from "../src/stores/schedule";
 const base = { id: "T1", title: "旧", kind: "task", projectId: "personal", status: "planned", plainDate: "2026-12-22", version: 1 };
 const fixture = { today: "2026-12-25", rangeStart: "2026-12-21", rangeEnd: "2027-01-17", projects: [{ id: "personal", title: "个人" }, { id: "p1", title: "团队" }], stages: [{ id: "s1", title: "准备" }], items: [base, { ...base, id: "T2", title: "验收", kind: "time_block", refTaskId: "T1", plainDate: "2026-12-23", startsAt: "09:00", endsAt: "10:00", estimatedMinutes: 45, version: 3, actualMinutes: 0 }, { ...base, id: "T3", title: "待排期", plainDate: null }], activeTimer: null };
-const proposal = (state: string) => ({ id: "P1", state, operations: [{ id: "O1", state, record: { ...base, id: "T4", title: "AI 新任务", plainDate: null } }] });
 const json = (body: unknown, status = 200, revision = 5) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "X-Schedule-Epoch": "e1", "X-Schedule-Revision": String(revision) } });
 let calls: Array<{ url: string; init?: RequestInit }> = [];
 const putBody = (index: number) => JSON.parse(String(calls.filter((c) => c.url.endsWith("/api/schedule/items/T1") && c.init?.method === "PUT")[index]?.init?.body)) as Record<string, unknown>;
 beforeEach(() => {
   calls = []; localStorage.clear();
-  useScheduleStore.setState({ open: false, epoch: null, revision: 0, today: "", items: [], projects: [], stages: [], pendingProposals: [], selectedId: null, undoStack: [], error: null, view: "matrix", calMode: "month", scope: "mine", inboxOpen: false, activeTimer: null });
+  useScheduleStore.setState({ open: false, epoch: null, revision: 0, today: "", items: [], projects: [], stages: [], selectedId: null, undoStack: [], error: null, view: "matrix", calMode: "month", scope: "mine", inboxOpen: false, activeTimer: null });
   useAppStore.setState({ rightRailOpen: false, rightRailTab: "file", currentSessionId: null, projection: initialProjection });
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init });
     if (url.endsWith("/api/schedule/state")) return Promise.resolve(json(fixture));
     if (url.endsWith("/api/schedule/events")) return Promise.resolve(new Response(new ReadableStream({ start(c) { init?.signal?.addEventListener("abort", () => { try { c.close(); } catch { /* closed */ } }); } }), { status: 200, headers: { "Content-Type": "text/event-stream" } }));
-    if (url.endsWith("/api/schedule/proposals?state=pending")) return Promise.resolve(json({ proposals: [proposal("pending")] }));
-    if (url.endsWith("/operations/O1/approve")) return Promise.resolve(json({ item: { ...base, id: "T4", title: "AI 新任务", plainDate: null, version: 1 }, proposal: proposal("applied") }, 200, 6));
-    if (url.endsWith("/operations/O1/reject")) return Promise.resolve(json({ item: null, proposal: proposal("rejected") }, 200, 6));
     if (url.endsWith("/api/schedule/timer/start")) return Promise.resolve(json({ activeTimer: { itemId: "T2", mode: "countdown", paused: false } }, 200, 6));
     if (url.endsWith("/api/schedule/timer/stop")) return Promise.resolve(json({ activeTimer: null, item: { ...base, id: "T2", title: "验收", kind: "time_block", refTaskId: "T1", plainDate: "2026-12-23", startsAt: "09:00", endsAt: "10:00", estimatedMinutes: 45, actualMinutes: 30, version: 4 } }, 200, 7));
     if (url.includes("/api/schedule/timer/")) return Promise.resolve(json({ activeTimer: { itemId: "T2", mode: "countdown", paused: true } }, 200, 6));
@@ -33,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useScheduleStore.getState().disconnect(); vi.unstubAllGlobals(); });
 describe("schedule A2 views and writes", () => {
-  it("五视图切换、验收标记、看板列与待确认批准", async () => {
+  it("五视图切换、验收标记与看板列", async () => {
     render(<SchedulePane />);
     await waitFor(() => expect(screen.getByTestId("schedule-item-T2")).toBeInTheDocument());
     expect(screen.getByTestId("schedule-item-T2")).toHaveAttribute("data-kind", "review"); expect(screen.getByTestId("schedule-item-T2")).toHaveTextContent("✦");
@@ -42,9 +38,6 @@ describe("schedule A2 views and writes", () => {
     fireEvent.click(screen.getByTestId("schedule-view-calendar")); expect(screen.getByTestId("schedule-calendar-month")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("schedule-cal-week")); expect(screen.getByTestId("schedule-calendar-week")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("schedule-cal-timeline")); expect(screen.getByTestId("schedule-calendar-timeline")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("schedule-inbox")); await waitFor(() => expect(screen.getByTestId("pending-approve-O1")).toBeInTheDocument());
-    expect(screen.getByTestId("pending-reject-O1")).toBeInTheDocument(); fireEvent.click(screen.getByTestId("pending-approve-O1"));
-    await waitFor(() => expect(screen.queryByTestId("pending-O1")).not.toBeInTheDocument()); expect(calls.some((c) => c.url.endsWith("/api/schedule/proposals/P1/operations/O1/approve"))).toBe(true); expect(useScheduleStore.getState().items.some((x) => x.id === "T4")).toBe(true);
   });
   it("检查器写入带 expectedVersion，409 保留本地编辑，撤销补偿写", async () => {
     render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument()); fireEvent.click(screen.getByTestId("schedule-item-T1"));
@@ -114,5 +107,27 @@ describe("schedule A2 views and writes", () => {
     await waitFor(() => expect(screen.getByTestId("inspector-date")).toHaveValue(""));
     await waitFor(() => expect(screen.getByTestId("inbox-item-T2")).toBeInTheDocument());
     expect(useScheduleStore.getState().inboxOpen).toBe(true);
+  });
+  it("收件箱没有待确认区，壳不请求 proposals", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("schedule-inbox")); await waitFor(() => expect(screen.getByTestId("inbox-item-T3")).toBeInTheDocument());
+    expect(screen.queryByTestId("pending-approve-O1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pending-reject-O1")).not.toBeInTheDocument();
+    expect(screen.queryByText("待确认")).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("/api/schedule/proposals"))).toBe(false);
+    const state = useScheduleStore.getState() as unknown as Record<string, unknown>;
+    expect(state.pendingProposals).toBeUndefined(); expect(state.loadPending).toBeUndefined(); expect(state.decide).toBeUndefined();
+  });
+  it("proposal 的 SSE 事件只推进 revision，跳号才整表重载", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
+    const before = useScheduleStore.getState(); expect(before.epoch).toBe("e1");
+    const itemsBefore = before.items; const stateCalls = calls.filter((c) => c.url.endsWith("/api/schedule/state")).length;
+    before.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 1, entity: "proposal", action: "updated", id: "P1" });
+    const after = useScheduleStore.getState();
+    expect(after.revision).toBe(before.revision + 1); expect(after.items).toEqual(itemsBefore);
+    expect(calls.filter((c) => c.url.endsWith("/api/schedule/state")).length).toBe(stateCalls);
+    expect((after as unknown as Record<string, unknown>).pendingProposals).toBeUndefined();
+    after.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 3, entity: "proposal", action: "updated", id: "P2" });
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/api/schedule/state")).length).toBeGreaterThan(stateCalls));
   });
 });

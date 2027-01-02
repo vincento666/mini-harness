@@ -16,7 +16,12 @@ from mini_harness.events import EventLog, read_events
 from mini_harness.loop import RunOutcome
 from mini_harness.loop.settings import ApprovalMode
 from mini_harness.tools import ToolArgs, ToolRegistry, ToolResult
-from mini_harness.tools.fences import ApprovalDecision, DispatchContext, StdinApprovalGate
+from mini_harness.tools.fences import (
+    ApprovalDecision,
+    DispatchContext,
+    StdinApprovalGate,
+    path_key,
+)
 from mini_harness.tools.registry import ToolDefinition
 from tool_harness import DONE, call_ids, result_outcomes, run_fixture_session, tool_call, turn_entry
 
@@ -36,10 +41,12 @@ class _Gate:
         self.decision = decision
         self.asked: list[str] = []
         self.call_ids: list[str] = []
+        self.details: list[str] = []
 
     async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> ApprovalDecision:
         self.asked.append(tool_name)
         self.call_ids.append(tool_call_id)
+        self.details.append(detail)
         return self.decision
 
 
@@ -244,6 +251,64 @@ async def test_auto_approval_writes_no_approval_records(tmp_path: Path) -> None:
         "OK",
     ]
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "A\n"
+
+
+async def _stub_brief(args: _WriteArgs, context: DispatchContext) -> str:
+    del context
+    return (
+        f"【状态】{args.file_path} version=1\n【schema】content（字符串）\n"
+        "【上下文】无\n【改动理由】测试理由"
+    )
+
+
+async def test_an_approval_brief_reaches_the_gate_and_the_request_record(tmp_path: Path) -> None:
+    """A-7：工具在提问前现算的审批简报既进门的 `detail`，也随 `approval/request` 一起落盘。"""
+    gate = _Gate("APPROVED")
+    registry = ToolRegistry(
+        [
+            ToolDefinition(
+                name="write",
+                description="测试桩工具",
+                args_model=_WriteArgs,
+                mutates=True,
+                run=_stub_write,
+                approval_brief=_stub_brief,
+            )
+        ]
+    )
+    entries = [
+        {
+            "content": "写一个文件",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+                {"id": "c1", "name": "write", "arguments": {"file_path": "a.md", "content": "A\n"}}
+            ],
+        },
+        DONE,
+    ]
+
+    log, _ = await _run(tmp_path, "s-brief", registry, entries, gate)
+
+    request = next(record for record in read_events(log.path) if record.type == "approval/request")
+    assert request.payload["brief"] == (
+        "【状态】a.md version=1\n【schema】content（字符串）\n【上下文】无\n【改动理由】测试理由"
+    )
+    assert gate.details[0].endswith(request.payload["brief"])
+    # 期望值走围栏自己的 `path_key`：Windows 上 detail 经 `normcase` 折叠成小写，
+    # 拿 `str(tmp_path)` 的盘符大写去比会大小写不匹配。
+    assert gate.details[0].startswith(path_key(tmp_path, "."))
+
+
+async def test_a_tool_without_a_brief_keeps_the_request_payload_unchanged(tmp_path: Path) -> None:
+    """没有简报钩子的工具：载荷与门的 `detail` 都逐点不变（既有行为不被 A-7 改动）。"""
+    gate = _Gate("APPROVED")
+    registry, entries = _registry_and_entries(mutates=True, files=("a.md",))
+
+    log, _ = await _run(tmp_path, "s-no-brief", registry, entries, gate)
+
+    request = next(record for record in read_events(log.path) if record.type == "approval/request")
+    assert "brief" not in request.payload
+    assert gate.details == [path_key(tmp_path, "a.md")]
 
 
 class _LogWatchingGate:
