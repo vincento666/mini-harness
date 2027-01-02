@@ -7,14 +7,12 @@ export interface ScheduleItem { id: string; title: string; kind: ScheduleKind; p
 export interface ScheduleProject { id: string; title: string; color?: string | null; colorToken?: string | null; version?: number; }
 export interface ScheduleStage { id: string; title?: string; name?: string; version?: number; }
 export interface ActiveTimer { itemId: string; mode?: string; startedAt?: string; elapsedBeforePauseSeconds?: number; paused?: boolean; }
-export interface ScheduleProposalOperation { id: string; type?: string; state: "pending" | "applied" | "rejected"; baseVersion?: number | null; record: ScheduleItem; }
-export interface ScheduleProposal { id: string; actor?: string; state: string; operations: ScheduleProposalOperation[]; }
 export type ScheduleItemPatch = Partial<Pick<ScheduleItem, "title" | "kind" | "status" | "plainDate" | "endsDate" | "startsAt" | "endsAt" | "estimatedMinutes" | "projectId" | "stageId" | "assigneeId" | "timelineRank">>;
 export interface ScheduleItemCreate { id?: string; title: string; kind: ScheduleKind; projectId: string; status?: ScheduleStatus; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; estimatedMinutes?: number | null; stageId?: string | null; assigneeId?: string | null; timelineRank?: string | null; refTaskId?: string | null; }
 export interface ScheduleState { workspace?: Record<string, unknown> | null; today: string; rangeStart: string; rangeEnd: string; projects: ScheduleProject[]; items: ScheduleItem[]; stages?: ScheduleStage[]; activeTimer?: ActiveTimer | null; }
 export interface ScheduleMeta { epoch: string; revision: number; }
 export type ScheduleReady = { type: "schedule/ready"; epoch: string; revision: number }; export type ScheduleResync = { type: "schedule/resync"; epoch: string; revision: number; reason?: string };
-export interface ScheduleChanged { type: "schedule/changed"; epoch: string; revision: number; entity: string; action: string; id?: string | null; version?: number | null; item?: Partial<ScheduleItem> | null; project?: Partial<ScheduleProject> | null; stage?: Partial<ScheduleStage> | null; workspace?: Record<string, unknown> | null; activeTimer?: ActiveTimer | null; proposal?: ScheduleProposal | null; requiresResync?: boolean; }
+export interface ScheduleChanged { type: "schedule/changed"; epoch: string; revision: number; entity: string; action: string; id?: string | null; version?: number | null; item?: Partial<ScheduleItem> | null; project?: Partial<ScheduleProject> | null; stage?: Partial<ScheduleStage> | null; workspace?: Record<string, unknown> | null; activeTimer?: ActiveTimer | null; requiresResync?: boolean; }
 
 async function failure(response: Response): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => null);
@@ -56,17 +54,6 @@ export async function deleteScheduleItem(id: string): Promise<ScheduleMeta & { d
   if (!response.ok) throw await failure(response);
   const raw = (await response.json().catch(() => ({}))) as { deleted?: boolean; id?: string };
   return { deleted: raw.deleted ?? true, id: raw.id ?? id, ...metaOf(response) };
-}
-export async function fetchPendingProposals(): Promise<ScheduleMeta & { proposals: ScheduleProposal[] }> {
-  const response = await request("/schedule/proposals?state=pending");
-  if (!response.ok) throw await failure(response);
-  return { proposals: ((await response.json()) as { proposals: ScheduleProposal[] }).proposals ?? [], ...metaOf(response) };
-}
-export async function decideProposal(proposalId: string, operationId: string, action: "approve" | "reject"): Promise<ScheduleMeta & { item: ScheduleItem | null; proposal: ScheduleProposal | null }> {
-  const response = await request(`/schedule/proposals/${encodeURIComponent(proposalId)}/operations/${encodeURIComponent(operationId)}/${action}`, { method: "POST" });
-  if (!response.ok) throw await failure(response);
-  const body = (await response.json()) as { item?: ScheduleItem | null; proposal?: ScheduleProposal | null };
-  return { item: body.item ?? null, proposal: body.proposal ?? null, ...metaOf(response) };
 }
 export async function timerAction(action: "start" | "pause" | "resume" | "stop", itemId?: string): Promise<ScheduleMeta & { activeTimer: ActiveTimer | null; item: ScheduleItem | null }> {
   const response = await request(`/schedule/timer/${action}`, action === "start" ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, mode: "countdown" }) } : { method: "POST" });
