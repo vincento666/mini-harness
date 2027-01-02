@@ -23,10 +23,6 @@ MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 # 一条消息最多 4 个附件（design §2.2）。
 MAX_MESSAGE_ATTACHMENTS = 4
 
-# 文本附件内联的两个上限（provider 规格）：单文件与单消息合计。
-TEXT_INLINE_MAX_BYTES = 32 * 1024
-TEXT_INLINE_TOTAL_MAX_BYTES = 64 * 1024
-
 # 附件 id 就是内容 sha256 的小写十六进制；它同时是存储路径的唯一来源（R6）。
 ATTACHMENT_ID = re.compile(r"[0-9a-f]{64}")
 
@@ -130,10 +126,6 @@ def sniff_mime(data: bytes) -> str | None:
     except UnicodeDecodeError:
         return None
     return "text/plain; charset=utf-8"
-
-
-def is_image(mime: str) -> bool:
-    return mime.startswith("image/")
 
 
 def split_fallback(name: str) -> tuple[str, str | None, str | None]:

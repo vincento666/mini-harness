@@ -12,9 +12,11 @@ import uuid
 from argparse import Namespace
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from mini_harness.attachments import read_from_root
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
@@ -198,6 +200,8 @@ def build_provider(
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
     `vision` 与 `attachment_root` 只对 openai 兼容适配器有意义：mock 不回图，也不读附件。
+    `attachment_root` 在这一层换成「按 id 读字节」的能力注入 provider：存储布局只有
+    `attachments` 一处真源，provider 不依赖它（依赖方向只允许 events 与 contracts）。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -246,6 +250,9 @@ def build_provider(
             return value if isinstance(value, str) else None
 
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
+        read_attachment = (
+            None if attachment_root is None else partial(read_from_root, attachment_root)
+        )
         provider = OpenAICompatProvider(
             base_url=endpoint.base_url,
             model=endpoint.model,
@@ -255,7 +262,7 @@ def build_provider(
             # 强度的线上形态按 provider 分流：`off` 在 DeepSeek / OpenRouter 上要发 `none`。
             provider_name=provider_name,
             vision=vision,
-            attachment_root=attachment_root,
+            read_attachment=read_attachment,
         )
         return provider, endpoint
     if fixture is None:
