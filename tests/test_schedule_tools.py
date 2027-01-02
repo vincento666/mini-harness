@@ -13,6 +13,7 @@ import httpx
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from pydantic import ValidationError
 
 from mini_harness.cli import host as host_cli
 from mini_harness.cli import web as web_cli
@@ -51,6 +52,25 @@ async def test_schedule_tools_schema_projection_and_required_filter(tmp_path: Pa
     assert all(set(i) <= set(st.SUMMARY_FIELDS) for i in data["items"]) and "notes" not in data["items"][0]
     rng = await _call(defs, st.TOOL_LIST_ITEMS, {"dateFrom": "2026-12-28", "dateTo": "2026-12-28", "includeUndated": False}, tmp_path)
     assert [i["id"] for i in json.loads(rng.content)["items"]] == ["A", "P"]
+async def test_schedule_get_state_has_no_include_pending_and_never_calls_proposals(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"workspace": {}, "items": []}, headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "3"})
+    defs = _tools(handler)
+    schema = defs[st.TOOL_GET_STATE].args_model.model_json_schema()
+    assert "includePending" not in schema.get("properties", {})
+    assert schema.get("additionalProperties") is False
+    # includePending 已被移除：再传即非法入参。
+    with pytest.raises(ValidationError):
+        defs[st.TOOL_GET_STATE].args_model.model_validate({"includePending": True})
+    res = await _call(defs, st.TOOL_GET_STATE, {}, tmp_path); data = json.loads(res.content)
+    assert res.outcome == "OK" and data["state"] == {"workspace": {}, "items": []} and "pendingProposals" not in data
+    # 只打 canonical /api/state，不再请求 /api/proposals。
+    assert [request.url.path for request in seen] == ["/api/state"]
+    assert all("/api/proposals" not in str(request.url) for request in seen)
+    assert "includePending" not in defs[st.TOOL_GET_STATE].description
+
 async def test_schedule_tools_writes_409_and_network(tmp_path: Path) -> None:
     seen: list[httpx.Request] = []
     def handler(request: httpx.Request) -> httpx.Response:

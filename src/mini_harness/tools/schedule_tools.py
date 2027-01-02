@@ -79,7 +79,7 @@ def _http_error(tool: str, resp: httpx.Response, body: Any) -> ToolResult:
 class _Args(ToolArgs):
     model_config = ConfigDict(extra="forbid")
 class GetStateArgs(_Args):
-    includePending: bool = Field(default=False, description="是否附带待确认 proposal 列表")
+    pass
 class ListItemsArgs(_Args):
     projectId: str | None = Field(default=None, description="按项目过滤；null 表示仅 null 项目")
     kind: Kind | None = None
@@ -148,11 +148,7 @@ class _Schedule:
     async def call(self, tool: str, args: Any) -> ToolResult:
         if tool == TOOL_GET_STATE:
             headers, state = await self.request(tool, "GET", "/api/state")
-            extra: dict[str, Any] = {"state": state}
-            if args.includePending:
-                _, pending = await self.request(tool, "GET", "/api/proposals", params={"state": "pending"})
-                extra["pendingProposals"] = pending.get("proposals", [])
-            return _ok(tool, headers, **extra)
+            return _ok(tool, headers, state=state)
         if tool == TOOL_LIST_ITEMS:
             return await self._list_items(tool, args)
         if tool == TOOL_GET_ITEM:
@@ -210,7 +206,7 @@ def _runner(client: _Schedule, tool: str) -> Any:
 def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = None, base_url: str | None = None, token: str | None = None) -> list[ToolDefinition]:
     client = _Schedule(transport, base_url, token)
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
-        (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态；includePending 附带待确认 proposal。"), (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
+        (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态。"), (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
         (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项；manual_each 下返回 pending。"),
         (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
