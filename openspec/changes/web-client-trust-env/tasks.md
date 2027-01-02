@@ -13,7 +13,7 @@
 
 ## 2. 收尾
 
-- [ ] 2.1 真实端点验收（真 host + 真 web、设系统代理跑一遍；留给独立会话）
+- [x] 2.1 真实端点验收（真 host + 真 web、设系统代理跑一遍）——证据 `docs/verification/web-client-trust-env-real-endpoint.md`（§9 是 rebase 到 `origin/main@6917a46f` 后的独立复跑：真实 openrouter 上游三情形矩阵 + 端到端 web→host→真实模型 201/202，模型答「收到」）
 - [ ] 2.2 UAT 验收（独立代理跑与判决；场次手册 `docs/verification/web-client-trust-env-uat.md` 未立，本 change 未归档）
 - [ ] 2.3 变异测试一轮（记录 `docs/verification/web-client-trust-env-mutation.md`）
 - [ ] 2.4 Learning Gate
